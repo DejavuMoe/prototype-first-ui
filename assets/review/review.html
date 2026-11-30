@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/__pfui/system/tokens.css">
   <link rel="stylesheet" href="/__pfui/system/base.css">
   <style>
+    [hidden] { display: none !important; }
     body { height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--color-bg-sunken); }
     .bar {
       display: flex;
@@ -21,27 +22,60 @@
     .bar__group { display: flex; align-items: center; gap: var(--space-2); }
     .bar__label { color: var(--color-text-secondary); }
     .bar .select { width: auto; min-height: 32px; font-size: var(--font-size-sm); }
-    .bar .input { width: 5.5rem; min-height: 32px; font-size: var(--font-size-sm); }
     .bar__spacer { flex: 1; }
-    .chips { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-    .chip {
-      min-height: 28px;
+    .stepper { gap: var(--space-1); }
+    .step { min-width: 32px; min-height: 32px; padding: 0; border: 1px solid transparent; border-radius: var(--radius-md); background: none; color: var(--color-text-secondary); font-size: var(--font-size-lg, 1.125rem); line-height: 1; cursor: pointer; }
+    .step:hover:not(:disabled) { color: var(--color-text-primary); border-color: var(--color-border-default); }
+    .step:disabled { opacity: 0.4; cursor: default; }
+    .current {
+      display: flex;
+      align-items: baseline;
+      gap: var(--space-3);
+      min-height: 32px;
+      min-width: 11rem;
+      max-width: 22rem;
       padding: 0 var(--space-3);
       border: 1px solid var(--color-border-default);
-      border-radius: var(--radius-full);
+      border-radius: var(--radius-md);
       background: var(--color-bg-surface);
-      color: var(--color-text-secondary);
+      color: var(--color-text-primary);
       font-size: var(--font-size-sm);
+      line-height: 30px;
+      text-align: start;
       cursor: pointer;
     }
-    .chip:hover { color: var(--color-text-primary); border-color: var(--color-border-strong); }
-    .chip[aria-pressed="true"] { background: var(--color-accent-subtle); border-color: var(--color-accent-border); color: var(--color-accent-text); }
+    .current:hover, .current[aria-expanded="true"] { border-color: var(--color-border-strong); }
+    .current__name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--font-weight-semibold); }
+    .current__count { color: var(--color-text-tertiary); font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; }
+    .picker {
+      position: fixed;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+      width: min(46rem, calc(100vw - 2rem));
+      max-height: min(40rem, calc(100dvh - 5rem));
+      padding: var(--space-3);
+      border: 1px solid var(--color-border-strong);
+      border-radius: var(--radius-md);
+      background: var(--color-bg-surface);
+      box-shadow: var(--shadow-lg);
+    }
+    .picker .input { min-height: 32px; font-size: var(--font-size-sm); }
+    .picker__list { min-height: 0; overflow: auto; columns: 3 12rem; column-gap: var(--space-4); }
+    .picker__group { break-inside: avoid; margin-bottom: var(--space-3); }
+    .picker__heading { padding: var(--space-1) var(--space-2); color: var(--color-text-tertiary); font-size: var(--font-size-xs); }
+    .option { padding: var(--space-1) var(--space-2); border-radius: var(--radius-md); color: var(--color-text-secondary); font-size: var(--font-size-sm); overflow-wrap: anywhere; cursor: pointer; }
+    .option.is-active { background: var(--color-bg-sunken); color: var(--color-text-primary); }
+    .option[aria-selected="true"] { background: var(--color-accent-subtle); color: var(--color-accent-text); }
+    .option.is-active[aria-selected="true"] { box-shadow: inset 0 0 0 1px var(--color-accent-border); }
+    .picker__none { padding: var(--space-2); color: var(--color-text-secondary); font-size: var(--font-size-sm); }
     main { min-height: 0; display: grid; }
-    .stage { position: relative; display: grid; place-items: center; min-height: 0; overflow: hidden; padding: var(--space-6); }
-    .device { display: flex; flex-direction: column; gap: var(--space-2); align-items: center; }
-    .device__meta { color: var(--color-text-secondary); font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; }
+    .stage { display: grid; place-items: center; min-height: 0; overflow: hidden; padding: var(--space-6); }
     .device__frame { position: relative; overflow: hidden; border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-bg-surface); box-shadow: var(--shadow-lg); }
     .device__frame iframe { display: block; border: 0; transform-origin: 0 0; background: var(--color-bg-surface); }
+    .stage[data-fit="true"] { padding: 0; }
+    .stage[data-fit="true"] .device__frame { border: 0; border-radius: 0; box-shadow: none; }
     .sheet { min-height: 0; overflow: auto; padding: var(--space-6); }
     .sheet__grid { display: flex; flex-direction: column; gap: var(--space-8); }
     .sheet__row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-6); }
@@ -50,27 +84,30 @@
     .cell__meta strong { color: var(--color-text-primary); font-weight: var(--font-weight-semibold); }
     .cell__frame { position: relative; overflow: hidden; border: 1px solid var(--color-border-default); border-radius: var(--radius-md); background: var(--color-bg-surface); }
     .cell__frame iframe { position: absolute; inset: 0 auto auto 0; border: 0; transform-origin: 0 0; pointer-events: none; }
-    .hint { color: var(--color-text-tertiary); font-size: var(--font-size-xs); }
+    .cell__open { position: absolute; inset: 0; width: 100%; padding: 0; border: 0; border-radius: inherit; background: none; cursor: pointer; }
+    .cell__open:hover { box-shadow: inset 0 0 0 2px var(--color-accent-border); }
+    .hint { color: var(--color-text-tertiary); font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; }
     .empty-note { max-width: 36rem; color: var(--color-text-secondary); text-align: center; }
   </style>
 </head>
 <body>
   <header class="bar">
-    <div class="bar__group">
-      <label class="bar__label" for="page">Page</label>
+    <div class="bar__group" id="page-group">
+      <label class="visually-hidden" for="page">Page</label>
       <select class="select" id="page"></select>
     </div>
-    <div class="bar__group">
-      <span class="bar__label" id="states-label">State</span>
-      <div class="chips" id="states" role="group" aria-labelledby="states-label"></div>
+    <div class="bar__group stepper">
+      <button type="button" class="step" id="prev" aria-label="Previous state" title="Previous state ( [ )">&#8249;</button>
+      <button type="button" class="current" id="current" aria-haspopup="dialog" aria-expanded="false" aria-controls="picker" title="Choose state ( / or Ctrl+K )">
+        <span class="current__name" id="current-name"></span>
+        <span class="current__count" id="current-count"></span>
+      </button>
+      <button type="button" class="step" id="next" aria-label="Next state" title="Next state ( ] )">&#8250;</button>
     </div>
-    <div class="bar__group">
-      <span class="bar__label" id="theme-label">Theme</span>
-      <div class="segmented" role="group" aria-labelledby="theme-label" id="theme">
-        <button type="button" class="segmented__item" data-value="system">System</button>
-        <button type="button" class="segmented__item" data-value="light">Light</button>
-        <button type="button" class="segmented__item" data-value="dark">Dark</button>
-      </div>
+    <div class="segmented" role="group" aria-label="Theme" id="theme" title="Theme ( t )">
+      <button type="button" class="segmented__item" data-value="system">System</button>
+      <button type="button" class="segmented__item" data-value="light">Light</button>
+      <button type="button" class="segmented__item" data-value="dark">Dark</button>
     </div>
     <div class="bar__group">
       <label class="bar__label" for="platform">Platform</label>
@@ -96,16 +133,18 @@
       </select>
     </div>
     <div class="bar__spacer"></div>
-    <button type="button" class="btn btn--sm" id="sheet" aria-pressed="false">Sheet</button>
+    <span class="hint" id="meta"></span>
+    <button type="button" class="btn btn--sm" id="sheet" aria-pressed="false" title="All states side by side ( s )">Sheet</button>
     <a class="btn btn--sm btn--ghost" id="open" href="/" target="_blank" rel="noopener">Open page</a>
-    <span class="hint">[ ] state · t theme · s sheet</span>
   </header>
+  <div class="picker" id="picker" role="dialog" aria-label="Choose state" hidden>
+    <input class="input" id="filter" type="search" placeholder="Filter states" aria-label="Filter states" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="options" aria-autocomplete="list">
+    <div class="picker__list" id="options" role="listbox" aria-label="States"></div>
+    <div class="hint">&uarr; &darr; move &middot; Enter open &middot; Esc close &middot; [ ] step without opening</div>
+  </div>
   <main id="main">
     <div class="stage" id="single">
-      <div class="device">
-        <div class="device__frame" id="frame"><iframe id="view" title="Prototype preview"></iframe></div>
-        <div class="device__meta" id="meta"></div>
-      </div>
+      <div class="device__frame" id="frame"><iframe id="view" title="Prototype preview"></iframe></div>
     </div>
     <div class="sheet" id="sheet-view" hidden>
       <div class="sheet__grid" id="grid"></div>
@@ -119,6 +158,10 @@
       var el = function (id) { return document.getElementById(id); };
       var manifest = { pages: [] };
       var params = new URLSearchParams(location.search);
+      var pending = null;                               // navigation the harness started and is waiting on
+      var shown = { theme: "system", platform: "" };    // what the loaded preview was asked to render
+      var lazy = null;
+      var picker = { open: false, matches: [], active: 0 };
       var settings = {
         page: params.get("page") || "",
         state: params.get("state") || "",
@@ -149,6 +192,35 @@
         return page.states && page.states.length ? page.states : [""];
       }
 
+      // Grouped by the prefix before the first hyphen once the list is long; the
+      // picker, the stepper and the counter all follow this order.
+      function groupsOf(page) {
+        var states = statesOf(page);
+        if (!page || page.kind === "deck" || states.length <= 8) return [{ name: "", states: states }];
+        var counts = {};
+        states.forEach(function (state) { var key = state.split("-")[0]; counts[key] = (counts[key] || 0) + 1; });
+        var groups = [];
+        var byName = {};
+        var other = { name: "other", states: [] };
+        states.forEach(function (state) {
+          var key = state.split("-")[0];
+          if (counts[key] < 2) { other.states.push(state); return; }
+          if (!byName[key]) { byName[key] = { name: key, states: [] }; groups.push(byName[key]); }
+          byName[key].states.push(state);
+        });
+        if (other.states.length) groups.push(other);
+        return groups.length > 1 ? groups : [{ name: "", states: states }];
+      }
+
+      function orderedStates(page) {
+        return groupsOf(page).reduce(function (all, group) { return all.concat(group.states); }, []);
+      }
+
+      function labelOf(page, state) {
+        if (page && page.kind === "deck") return "Slide " + state;
+        return state || "default";
+      }
+
       function save() {
         var query = new URLSearchParams();
         Object.keys(settings).forEach(function (key) {
@@ -169,18 +241,12 @@
           option.selected = page && item.path === page.path;
           el("page").appendChild(option);
         });
-        var states = statesOf(page);
+        el("page-group").hidden = manifest.pages.length < 2;
+        var states = orderedStates(page);
         if (states.indexOf(settings.state) === -1) settings.state = states[0] || "";
-        el("states").innerHTML = "";
-        states.forEach(function (state) {
-          var chip = document.createElement("button");
-          chip.type = "button";
-          chip.className = "chip";
-          chip.textContent = state || "default";
-          chip.setAttribute("aria-pressed", String(state === settings.state));
-          chip.addEventListener("click", function () { settings.state = state; update(); });
-          el("states").appendChild(chip);
-        });
+        el("current-name").textContent = labelOf(page, settings.state);
+        el("current-count").textContent = states.length > 1 ? (states.indexOf(settings.state) + 1) + "/" + states.length : "";
+        el("prev").disabled = el("next").disabled = states.length < 2;
         document.querySelectorAll("#theme [data-value]").forEach(function (button) {
           button.setAttribute("aria-pressed", String(button.dataset.value === settings.theme));
         });
@@ -189,32 +255,77 @@
         el("sheet").setAttribute("aria-pressed", String(settings.sheet));
       }
 
+      // Where the preview really is, so that using the prototype moves the
+      // harness as well as the other way round.
+      function frameTarget() {
+        try {
+          var where = el("view").contentWindow.location;
+          var path = decodeURIComponent(where.pathname).replace(/^\//, "");
+          if (path === "" || /\/$/.test(path)) path += "index.html";
+          var page = manifest.pages.find(function (item) { return item.path === path; });
+          if (!page) return null;
+          var query = new URLSearchParams(where.search);
+          var states = statesOf(page);
+          var state = query.get(page.kind === "deck" ? "slide" : "state");
+          if (state === null || states.indexOf(state) === -1) state = states[0] || "";
+          return { page: page.path, state: state, theme: query.get("theme") || "system", platform: query.get("platform") || "" };
+        } catch (error) {
+          return null;
+        }
+      }
+
+      function syncFromFrame() {
+        if (pending || settings.sheet) return;
+        var now = frameTarget();
+        var page = currentPage();
+        if (!now || !page || (now.page === page.path && now.state === settings.state)) return;
+        settings.page = now.page;
+        settings.state = now.state;
+        update();
+      }
+
       function renderSingle() {
         var page = currentPage();
         var frame = el("frame");
         var view = el("view");
-        var stage = el("single");
+        var fit = settings.width === "fit";
         var url = pageUrl(page, settings.state);
-        if (view.getAttribute("src") !== url) view.setAttribute("src", url);
+        var now = frameTarget();
+        var same = now && now.page === page.path && now.state === settings.state && shown.theme === settings.theme && shown.platform === settings.platform;
+        if (pending ? pending.url !== url : !same) {
+          pending = { url: url, theme: settings.theme, platform: settings.platform };
+          view.setAttribute("src", url);
+        }
         el("open").setAttribute("href", url);
+        el("single").dataset.fit = String(fit);
         var box = el("main").getBoundingClientRect();
-        var availableW = Math.max(240, box.width - 48);
-        var availableH = Math.max(240, box.height - 80);
-        var width = settings.width === "fit" ? availableW : Number(settings.width);
-        var height = settings.width === "fit" ? availableH : (HEIGHTS[width] || 900);
+        var availableW = Math.max(240, box.width - (fit ? 0 : 48));
+        var availableH = Math.max(240, box.height - (fit ? 0 : 48));
+        var width = fit ? availableW : Number(settings.width);
+        var height = fit ? availableH : (HEIGHTS[width] || 900);
         var scale = Math.min(1, availableW / width, availableH / height);
         view.style.width = width + "px";
         view.style.height = height + "px";
         view.style.transform = "scale(" + scale + ")";
         frame.style.width = Math.round(width * scale) + "px";
         frame.style.height = Math.round(height * scale) + "px";
-        el("meta").textContent = Math.round(width) + " × " + Math.round(height) + (scale < 1 ? " · " + Math.round(scale * 100) + "%" : "") + " · " + url;
+        el("meta").textContent = Math.round(width) + " × " + Math.round(height) + (scale < 1 ? " · " + Math.round(scale * 100) + "%" : "");
+        el("meta").title = url;
       }
 
       function renderSheet() {
         var page = currentPage();
         var grid = el("grid");
         grid.innerHTML = "";
+        el("meta").textContent = "";
+        if (lazy) lazy.disconnect();
+        lazy = "IntersectionObserver" in window ? new IntersectionObserver(function (entries) {
+          entries.forEach(function (entry) {
+            if (!entry.isIntersecting) return;
+            entry.target.src = entry.target.dataset.src;
+            lazy.unobserve(entry.target);
+          });
+        }, { root: el("sheet-view"), rootMargin: "600px" }) : null;
         var deck = page && page.kind === "deck";
         var widths = deck ? [1920] : SHEET_WIDTHS;
         var gap = 24;
@@ -223,7 +334,7 @@
           ? Math.min(0.5, (room - gap) / (2 * 1920))
           : Math.min(0.5, (room - gap * (widths.length - 1)) / widths.reduce(function (sum, width) { return sum + width; }, 0));
         var row = null;
-        statesOf(page).forEach(function (state, index) {
+        orderedStates(page).forEach(function (state, index) {
           if (!deck || index === 0) {
             row = document.createElement("div");
             row.className = "sheet__row";
@@ -239,15 +350,24 @@
             frame.style.height = Math.round(height * scale) + "px";
             var iframe = document.createElement("iframe");
             iframe.title = (state || "default") + " at " + width + " pixels";
-            iframe.src = pageUrl(page, state);
+            iframe.tabIndex = -1;
+            iframe.dataset.src = pageUrl(page, state);
+            if (lazy) lazy.observe(iframe);
+            else iframe.src = iframe.dataset.src;
             iframe.style.width = width + "px";
             iframe.style.height = height + "px";
             iframe.style.transform = "scale(" + scale + ")";
             frame.appendChild(iframe);
+            var open = document.createElement("button");
+            open.type = "button";
+            open.className = "cell__open";
+            open.setAttribute("aria-label", "Open " + labelOf(page, state) + " (" + width + " preview)");
+            open.addEventListener("click", function () { settings.state = state; settings.sheet = false; update(); });
+            frame.appendChild(open);
             var meta = document.createElement("figcaption");
             meta.className = "cell__meta";
             var name = document.createElement("strong");
-            name.textContent = deck ? "Slide " + state : (state || "default");
+            name.textContent = labelOf(page, state);
             var size = document.createElement("span");
             size.textContent = width + " × " + height;
             meta.appendChild(name);
@@ -276,18 +396,155 @@
       document.querySelectorAll("#theme [data-value]").forEach(function (button) {
         button.addEventListener("click", function () { settings.theme = button.dataset.value; update(); });
       });
-      document.addEventListener("keydown", function (event) {
-        if (event.target.closest("input, select, textarea")) return;
-        var states = statesOf(currentPage());
-        var index = states.indexOf(settings.state);
-        if (event.key === "]") settings.state = states[(index + 1) % states.length];
-        else if (event.key === "[") settings.state = states[(index - 1 + states.length) % states.length];
-        else if (event.key === "t") settings.theme = { system: "light", light: "dark", dark: "system" }[settings.theme];
-        else if (event.key === "s") settings.sheet = !settings.sheet;
-        else return;
+      function step(offset) {
+        var states = orderedStates(currentPage());
+        if (!states.length) return;
+        settings.state = states[(states.indexOf(settings.state) + offset + states.length) % states.length];
+        update();
+      }
+
+      function renderOptions() {
+        var page = currentPage();
+        var words = el("filter").value.toLowerCase().split(/\s+/).filter(Boolean);
+        var list = el("options");
+        list.innerHTML = "";
+        picker.matches = [];
+        groupsOf(page).forEach(function (group, groupIndex) {
+          var states = group.states.filter(function (state) {
+            var text = labelOf(page, state).toLowerCase();
+            return words.every(function (word) { return text.indexOf(word) !== -1; });
+          });
+          if (!states.length) return;
+          var box = document.createElement("div");
+          box.className = "picker__group";
+          box.setAttribute("role", "group");
+          if (group.name) {
+            var heading = document.createElement("div");
+            heading.className = "picker__heading";
+            heading.id = "group-" + groupIndex;
+            heading.textContent = group.name;
+            box.setAttribute("aria-labelledby", heading.id);
+            box.appendChild(heading);
+          }
+          states.forEach(function (state) {
+            var option = document.createElement("div");
+            option.className = "option";
+            option.id = "option-" + picker.matches.length;
+            option.setAttribute("role", "option");
+            option.setAttribute("aria-selected", String(state === settings.state));
+            option.textContent = labelOf(page, state);
+            option.addEventListener("mousedown", function (event) { event.preventDefault(); });
+            option.addEventListener("click", function () { choose(state); });
+            box.appendChild(option);
+            picker.matches.push(state);
+          });
+          list.appendChild(box);
+        });
+        if (!picker.matches.length) {
+          var none = document.createElement("div");
+          none.className = "picker__none";
+          none.textContent = "No state matches.";
+          list.appendChild(none);
+        }
+        setActive(Math.max(0, picker.matches.indexOf(settings.state)));
+      }
+
+      function setActive(index) {
+        picker.active = index;
+        var previous = el("options").querySelector(".is-active");
+        if (previous) previous.classList.remove("is-active");
+        var option = el("option-" + index);
+        if (option) {
+          option.classList.add("is-active");
+          option.scrollIntoView({ block: "nearest" });
+          el("filter").setAttribute("aria-activedescendant", option.id);
+        } else {
+          el("filter").removeAttribute("aria-activedescendant");
+        }
+      }
+
+      function openPicker() {
+        if (picker.open || !manifest.pages.length) return;
+        picker.open = true;
+        var anchor = el("current").getBoundingClientRect();
+        el("picker").hidden = false;
+        el("picker").style.top = Math.round(anchor.bottom + 4) + "px";
+        el("picker").style.left = Math.round(Math.max(16, Math.min(anchor.left, window.innerWidth - el("picker").offsetWidth - 16))) + "px";
+        el("current").setAttribute("aria-expanded", "true");
+        el("filter").value = "";
+        renderOptions();
+        el("filter").focus();
+      }
+
+      function closePicker(restoreFocus) {
+        if (!picker.open) return;
+        picker.open = false;
+        el("picker").hidden = true;
+        el("current").setAttribute("aria-expanded", "false");
+        if (restoreFocus) el("current").focus();
+      }
+
+      function choose(state) {
+        settings.state = state;
+        settings.sheet = false;
+        closePicker(true);
+        update();
+      }
+
+      el("prev").addEventListener("click", function () { step(-1); });
+      el("next").addEventListener("click", function () { step(1); });
+      el("current").addEventListener("click", function () { if (picker.open) closePicker(false); else openPicker(); });
+      el("filter").addEventListener("input", renderOptions);
+      el("filter").addEventListener("keydown", function (event) {
+        var count = picker.matches.length;
+        if (event.key === "Escape") { event.preventDefault(); closePicker(true); }
+        else if (event.key === "Enter" && count) { event.preventDefault(); choose(picker.matches[picker.active]); }
+        else if (event.key === "ArrowDown" && count) { event.preventDefault(); setActive((picker.active + 1) % count); }
+        else if (event.key === "ArrowUp" && count) { event.preventDefault(); setActive((picker.active - 1 + count) % count); }
+      });
+      document.addEventListener("mousedown", function (event) {
+        if (!event.target.closest("#picker, #current")) closePicker(false);
+      });
+      window.addEventListener("blur", function () { closePicker(false); });
+
+      el("view").addEventListener("load", function () {
+        var now = frameTarget();
+        if (pending) shown = { theme: pending.theme, platform: pending.platform };
+        else if (now) shown = { theme: now.theme, platform: now.platform };
+        pending = null;
+        try {
+          var inner = el("view").contentWindow;
+          ["pushState", "replaceState"].forEach(function (name) {
+            var original = inner.history[name];
+            inner.history[name] = function () {
+              var result = original.apply(inner.history, arguments);
+              syncFromFrame();
+              return result;
+            };
+          });
+          inner.addEventListener("popstate", syncFromFrame);
+        } catch (error) { /* a page outside this origin cannot be followed */ }
+        if (!now || settings.sheet) return;
+        settings.page = now.page;
+        settings.state = now.state;
         update();
       });
-      window.addEventListener("resize", function () { if (settings.sheet) renderSheet(); else renderSingle(); });
+
+      document.addEventListener("keydown", function (event) {
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault(); openPicker(); return; }
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
+        if (event.target.closest("input, select, textarea")) return;
+        if (event.key === "]") step(1);
+        else if (event.key === "[") step(-1);
+        else if (event.key === "/") { event.preventDefault(); openPicker(); }
+        else if (event.key === "t") { settings.theme = { system: "light", light: "dark", dark: "system" }[settings.theme]; update(); }
+        else if (event.key === "s") { settings.sheet = !settings.sheet; update(); }
+      });
+      window.addEventListener("resize", function () {
+        closePicker(false);
+        if (!manifest.pages.length) return;
+        if (settings.sheet) renderSheet(); else renderSingle();
+      });
 
       fetch("/__pfui/manifest.json").then(function (response) { return response.json(); }).then(function (data) {
         manifest = data;

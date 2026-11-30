@@ -62,10 +62,15 @@ index.html?state=empty&theme=dark&platform=android&density=compact
 index.html?slide=4&notes=1            # decks
 ```
 
-The harness lists pages, states and slides; switches theme, platform and width
-(360-1920 or fit); and **Sheet** tiles every state at 390 and 1280px (decks two
-slides per row). Capture DOM content per state URL, never from the harness
-page itself. `serve` blocks until stopped: start it as a background process (or
+The harness is one toolbar over the page. At width **Fit** the prototype fills
+the window with no frame; a fixed width (360-1920) shows it as a device. Use
+the prototype directly: the harness follows the state and page it moves to.
+The state picker (`/` or Ctrl+K) filters by name and groups long lists by the
+prefix before the first hyphen, so name states `<screen>-<condition>`; `[` and
+`]` step, `t` cycles theme, `s` toggles **Sheet**, which tiles every state at
+390 and 1280px (decks two slides per row), loads tiles as they scroll into view
+and opens a tile on click. Capture DOM content per state URL, never from the
+harness page itself. `serve` blocks until stopped: start it as a background process (or
 in another terminal), report its URL, and stop it (Ctrl+C or the host's stop
 command) when the review ends.
 

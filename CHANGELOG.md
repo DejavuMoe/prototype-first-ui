@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.1.0 — 2026-11-30
+
+- Review harness: a one-row toolbar with a searchable state picker (`/` or Ctrl+K) replaces the chip list; long state lists are grouped by the prefix before the first hyphen.
+- At width Fit the prototype fills the window with no frame; only fixed widths draw a device frame.
+- The harness follows state and page changes made inside the prototype, without reloading it and without changes to existing projects.
+- Sheet loads tiles as they scroll into view and opens a tile on click.
+
 ## 3.0.0 — 2026-11-24
 
 - Self-contained, project-local design skill for any file-capable agent; no other skill, editor or runtime has to be installed.
