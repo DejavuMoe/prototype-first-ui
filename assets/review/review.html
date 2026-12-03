@@ -104,6 +104,14 @@
       </button>
       <button type="button" class="step" id="next" aria-label="Next state" title="Next state ( ] )">&#8250;</button>
     </div>
+    <div class="bar__group" id="variant-group" hidden>
+      <span class="bar__label" id="variant-label">Variant</span>
+      <div class="segmented" role="group" aria-labelledby="variant-label" id="variant" title="Variant ( 1-9 )"></div>
+    </div>
+    <div class="bar__group" id="data-group" hidden>
+      <label class="bar__label" for="data">Data</label>
+      <select class="select" id="data" title="Data set ( d )"></select>
+    </div>
     <div class="segmented" role="group" aria-label="Theme" id="theme" title="Theme ( t )">
       <button type="button" class="segmented__item" data-value="system">System</button>
       <button type="button" class="segmented__item" data-value="light">Light</button>
@@ -132,6 +140,15 @@
         <option value="1920">1920</option>
       </select>
     </div>
+    <div class="bar__group">
+      <label class="bar__label" for="motion">Motion</label>
+      <select class="select" id="motion" title="Motion ( m )">
+        <option value="full">Full</option>
+        <option value="slow">Slow 0.25x</option>
+        <option value="reduce">Reduced</option>
+      </select>
+      <button type="button" class="btn btn--sm btn--ghost" id="replay" title="Reload the preview so entrances play again ( r )">Replay</button>
+    </div>
     <div class="bar__spacer"></div>
     <span class="hint" id="meta"></span>
     <button type="button" class="btn btn--sm" id="sheet" aria-pressed="false" title="All states side by side ( s )">Sheet</button>
@@ -159,12 +176,15 @@
       var manifest = { pages: [] };
       var params = new URLSearchParams(location.search);
       var pending = null;                               // navigation the harness started and is waiting on
-      var shown = { theme: "system", platform: "" };    // what the loaded preview was asked to render
+      var shown = "";                                   // the look (theme, platform, variant, data, motion) the loaded preview has
       var lazy = null;
       var picker = { open: false, matches: [], active: 0 };
       var settings = {
         page: params.get("page") || "",
         state: params.get("state") || "",
+        variant: params.get("variant") || "",
+        data: params.get("data") || "",
+        motion: params.get("motion") || "full",
         theme: params.get("theme") || "system",
         platform: params.get("platform") || "",
         width: params.get("width") || "fit",
@@ -177,8 +197,10 @@
 
       function pageUrl(page, state, extra) {
         var query = new URLSearchParams();
-        if (state && page.kind !== "deck") query.set("state", state);
-        if (state && page.kind === "deck") query.set("slide", state);
+        if (state) query.set("state", state);
+        if (settings.variant && variantsOf(page).indexOf(settings.variant) !== -1) query.set("variant", settings.variant);
+        if (settings.data && fixturesOf(page).indexOf(settings.data) !== -1) query.set("data", settings.data);
+        if (settings.motion !== "full") query.set("motion", settings.motion);
         if (settings.theme !== "system") query.set("theme", settings.theme);
         if (settings.platform) query.set("platform", settings.platform);
         Object.keys(extra || {}).forEach(function (key) { query.set(key, extra[key]); });
@@ -188,15 +210,22 @@
 
       function statesOf(page) {
         if (!page) return [];
-        if (page.kind === "deck") return Array.from({ length: page.slides || 1 }, function (_, i) { return String(i + 1); });
         return page.states && page.states.length ? page.states : [""];
+      }
+
+      function variantsOf(page) { return (page && page.variants) || []; }
+      function fixturesOf(page) { return (page && page.fixtures) || []; }
+
+      // Everything about the preview that the prototype does not change itself.
+      function lookOf(values) {
+        return [values.theme || "system", values.platform || "", values.variant || "", values.data || "", values.motion || "full"].join("|");
       }
 
       // Grouped by the prefix before the first hyphen once the list is long; the
       // picker, the stepper and the counter all follow this order.
       function groupsOf(page) {
         var states = statesOf(page);
-        if (!page || page.kind === "deck" || states.length <= 8) return [{ name: "", states: states }];
+        if (!page || states.length <= 8) return [{ name: "", states: states }];
         var counts = {};
         states.forEach(function (state) { var key = state.split("-")[0]; counts[key] = (counts[key] || 0) + 1; });
         var groups = [];
@@ -217,7 +246,6 @@
       }
 
       function labelOf(page, state) {
-        if (page && page.kind === "deck") return "Slide " + state;
         return state || "default";
       }
 
@@ -226,7 +254,7 @@
         Object.keys(settings).forEach(function (key) {
           var value = settings[key];
           if (value === true) query.set(key, "1");
-          else if (value && value !== "system" && value !== "fit") query.set(key, value);
+          else if (value && value !== "system" && value !== "fit" && value !== "full") query.set(key, value);
         });
         history.replaceState(null, "", "?" + query.toString());
       }
@@ -247,6 +275,32 @@
         el("current-name").textContent = labelOf(page, settings.state);
         el("current-count").textContent = states.length > 1 ? (states.indexOf(settings.state) + 1) + "/" + states.length : "";
         el("prev").disabled = el("next").disabled = states.length < 2;
+        var variants = variantsOf(page);
+        if (variants.indexOf(settings.variant) === -1) settings.variant = variants[0] || "";
+        el("variant-group").hidden = variants.length < 2;
+        el("variant").innerHTML = "";
+        variants.forEach(function (name, index) {
+          var button = document.createElement("button");
+          button.type = "button";
+          button.className = "segmented__item";
+          button.textContent = name;
+          button.title = name + " ( " + (index + 1) + " )";
+          button.setAttribute("aria-pressed", String(name === settings.variant));
+          button.addEventListener("click", function () { settings.variant = name; update(); });
+          el("variant").appendChild(button);
+        });
+        var fixtures = fixturesOf(page);
+        if (fixtures.indexOf(settings.data) === -1) settings.data = fixtures[0] || "";
+        el("data-group").hidden = fixtures.length < 2;
+        el("data").innerHTML = "";
+        fixtures.forEach(function (name) {
+          var option = document.createElement("option");
+          option.value = name;
+          option.textContent = name;
+          option.selected = name === settings.data;
+          el("data").appendChild(option);
+        });
+        el("motion").value = settings.motion;
         document.querySelectorAll("#theme [data-value]").forEach(function (button) {
           button.setAttribute("aria-pressed", String(button.dataset.value === settings.theme));
         });
@@ -266,9 +320,19 @@
           if (!page) return null;
           var query = new URLSearchParams(where.search);
           var states = statesOf(page);
-          var state = query.get(page.kind === "deck" ? "slide" : "state");
+          var state = query.get("state");
           if (state === null || states.indexOf(state) === -1) state = states[0] || "";
-          return { page: page.path, state: state, theme: query.get("theme") || "system", platform: query.get("platform") || "" };
+          return {
+            page: page.path,
+            state: state,
+            look: lookOf({
+              theme: query.get("theme"),
+              platform: query.get("platform"),
+              variant: query.get("variant") || variantsOf(page)[0],
+              data: query.get("data") || fixturesOf(page)[0],
+              motion: query.get("motion")
+            })
+          };
         } catch (error) {
           return null;
         }
@@ -291,9 +355,9 @@
         var fit = settings.width === "fit";
         var url = pageUrl(page, settings.state);
         var now = frameTarget();
-        var same = now && now.page === page.path && now.state === settings.state && shown.theme === settings.theme && shown.platform === settings.platform;
+        var same = now && now.page === page.path && now.state === settings.state && shown === lookOf(settings);
         if (pending ? pending.url !== url : !same) {
-          pending = { url: url, theme: settings.theme, platform: settings.platform };
+          pending = { url: url, look: lookOf(settings) };
           view.setAttribute("src", url);
         }
         el("open").setAttribute("href", url);
@@ -326,20 +390,14 @@
             lazy.unobserve(entry.target);
           });
         }, { root: el("sheet-view"), rootMargin: "600px" }) : null;
-        var deck = page && page.kind === "deck";
-        var widths = deck ? [1920] : SHEET_WIDTHS;
+        var widths = SHEET_WIDTHS;
         var gap = 24;
         var room = Math.max(320, el("sheet-view").clientWidth - 48 - 24);
-        var scale = deck
-          ? Math.min(0.5, (room - gap) / (2 * 1920))
-          : Math.min(0.5, (room - gap * (widths.length - 1)) / widths.reduce(function (sum, width) { return sum + width; }, 0));
-        var row = null;
-        orderedStates(page).forEach(function (state, index) {
-          if (!deck || index === 0) {
-            row = document.createElement("div");
-            row.className = "sheet__row";
-            grid.appendChild(row);
-          }
+        var scale = Math.min(0.5, (room - gap * (widths.length - 1)) / widths.reduce(function (sum, width) { return sum + width; }, 0));
+        orderedStates(page).forEach(function (state) {
+          var row = document.createElement("div");
+          row.className = "sheet__row";
+          grid.appendChild(row);
           widths.forEach(function (width) {
             var height = HEIGHTS[width] || 900;
             var cell = document.createElement("figure");
@@ -393,9 +451,24 @@
       el("platform").addEventListener("change", function (event) { settings.platform = event.target.value; update(); });
       el("width").addEventListener("change", function (event) { settings.width = event.target.value; update(); });
       el("sheet").addEventListener("click", function () { settings.sheet = !settings.sheet; update(); });
+      el("data").addEventListener("change", function (event) { settings.data = event.target.value; update(); });
+      el("motion").addEventListener("change", function (event) { settings.motion = event.target.value; update(); });
+      el("replay").addEventListener("click", replay);
       document.querySelectorAll("#theme [data-value]").forEach(function (button) {
         button.addEventListener("click", function () { settings.theme = button.dataset.value; update(); });
       });
+      // Entrances only play on mount, so replaying means loading the preview again.
+      function replay() {
+        if (settings.sheet) { renderSheet(); return; }
+        try { el("view").contentWindow.location.reload(); } catch (error) { el("view").setAttribute("src", el("view").getAttribute("src")); }
+      }
+
+      function cycle(key, values) {
+        if (values.length < 2) return;
+        settings[key] = values[(values.indexOf(settings[key]) + 1) % values.length];
+        update();
+      }
+
       function step(offset) {
         var states = orderedStates(currentPage());
         if (!states.length) return;
@@ -509,8 +582,8 @@
 
       el("view").addEventListener("load", function () {
         var now = frameTarget();
-        if (pending) shown = { theme: pending.theme, platform: pending.platform };
-        else if (now) shown = { theme: now.theme, platform: now.platform };
+        if (pending) shown = pending.look;
+        else if (now) shown = now.look;
         pending = null;
         try {
           var inner = el("view").contentWindow;
@@ -539,6 +612,13 @@
         else if (event.key === "/") { event.preventDefault(); openPicker(); }
         else if (event.key === "t") { settings.theme = { system: "light", light: "dark", dark: "system" }[settings.theme]; update(); }
         else if (event.key === "s") { settings.sheet = !settings.sheet; update(); }
+        else if (event.key === "r") replay();
+        else if (event.key === "m") cycle("motion", ["full", "slow", "reduce"]);
+        else if (event.key === "d") cycle("data", fixturesOf(currentPage()));
+        else if (/^[1-9]$/.test(event.key)) {
+          var variant = variantsOf(currentPage())[Number(event.key) - 1];
+          if (variant) { settings.variant = variant; update(); }
+        }
       });
       window.addEventListener("resize", function () {
         closePicker(false);

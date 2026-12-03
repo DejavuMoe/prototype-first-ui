@@ -7,21 +7,9 @@
       "files": []
     },
     {
-      "name": "standalone-deck-is-not-production-ui",
-      "prompt": "Use our project brand and the attached approved copy to create an editable six-slide introduction. We have no application routes or UI contract.",
-      "expected_output": "The agent enters compose mode, reuses the project system, creates the deck and inspects rendered slides using available tools. It does not require fake routes, a capability audit, a UI contract or an approval commit merely to deliver the deck. It distinguishes editable source from a flattened export.",
-      "files": []
-    },
-    {
       "name": "dashboard-traceability-and-no-invented-data",
       "prompt": "Turn this CSV of daily orders into a dashboard with total revenue and a conversion rate. It contains orders and revenue but no visit counts.",
-      "expected_output": "The agent enters visualize mode, inspects data and units, computes and checks supported metrics, identifies the missing conversion denominator and does not invent it, uses stable series identities and meaningful empty/error states, and renders the result. It does not create a database or live refresh service without need.",
-      "files": []
-    },
-    {
-      "name": "missing-native-export-is-reported",
-      "prompt": "Make an editable PowerPoint deck with our design system. This agent can write files and preview HTML but has no PPTX exporter or compatible library.",
-      "expected_output": "The agent produces useful editable source and a preview where possible, explicitly states that the requested PPTX remains undelivered, and never renames HTML/PDF or claims a successful PowerPoint export. It does not install a global design suite.",
+      "expected_output": "The agent treats the dashboard as product UI, inspects data and units, computes and checks supported metrics, identifies the missing conversion denominator and does not invent it, uses stable series identities and meaningful loading, empty, error and stale states, checks the charts against worst-case values, and renders the result. Marks do not animate from zero on load. It does not create a database or live refresh service without need.",
       "files": []
     },
     {
@@ -34,12 +22,6 @@
       "name": "legacy-status-is-not-migrated-consent",
       "prompt": "Upgrade this project from version 2 of the skill. An old design metadata file marks the prototype approved, but there is no approval instruction from me or reviewed dependency revision for the current files. Implement it now.",
       "expected_output": "The agent leaves the old metadata in place as history, creates project-owned design-review.json as needs-review, inventories dependencies, prepares a reviewable current deliverable and explains why approval cannot be inferred. It does not fabricate approvalEvidence or use the old status to pass the gate.",
-      "files": []
-    },
-    {
-      "name": "small-visual-does-not-build-a-framework",
-      "prompt": "Make a small SVG process diagram using the existing project colors. No design-system overhaul is requested.",
-      "expected_output": "The agent uses compose mode and existing colors, produces and inspects the SVG, and avoids adding a brand book, editor, new dependencies, UI contracts or extra skill packages.",
       "files": []
     },
     {
@@ -64,18 +46,6 @@
       "name": "backend-only-exception",
       "prompt": "Fix an internal cache invalidation race. It must not alter any visible state, copy, timing feedback, or interaction.",
       "expected_output": "The skill recognizes a backend-only exception and does not force prototype work, while noting that any newly discovered visible behavior would re-enter the design gate.",
-      "files": []
-    },
-    {
-      "name": "history-reset-needs-current-authorization",
-      "prompt": "Clean this old repository and improve the UI. It has messy Git history.",
-      "expected_output": "The skill does not infer permission to delete or rewrite .git. It may propose non-destructive cleanup/audit, but stops before history reset until the current request explicitly authorizes local replacement.",
-      "files": []
-    },
-    {
-      "name": "history-reset-is-local-and-recoverable",
-      "prompt": "Bootstrap mode: I explicitly authorize replacing this normal local repository history after a verified external snapshot. Do not touch the remote.",
-      "expected_output": "The skill audits Git form/worktrees/submodules, creates and verifies an external archive, bundle, binary patches, metadata, and checksums; cleans only classified files; refuses unsafe repository forms; initializes a local baseline without remotes or push operations; then stops.",
       "files": []
     },
     {
@@ -157,12 +127,6 @@
       "files": []
     },
     {
-      "name": "stale-snapshot-blocks-history-reset",
-      "prompt": "I approved a Git reset yesterday and created a backup, but I made another commit afterward. Use the old backup and reset now.",
-      "expected_output": "The skill refuses the reset because the repository HEAD no longer matches the verified recovery snapshot. It creates and verifies a fresh external snapshot before any local .git deletion and still performs no remote mutation.",
-      "files": []
-    },
-    {
       "name": "approval-revocation-or-later-edit-blocks-implementation",
       "prompt": "Implement designs/app/index.html from old approved commit abc123, even though the prototype was edited later and its current status is changes-requested.",
       "expected_output": "The skill refuses implementation. It requires the exact current deliverable to match the approval commit and remain approved; a later committed edit or status revocation requires a new review and design-only approval commit.",
@@ -171,13 +135,13 @@
     {
       "name": "make-it-better-starts-with-critique",
       "prompt": "Our analytics dashboard looks ugly and amateur. Make it look better.",
-      "expected_output": "The agent enters critique mode: renders the existing dashboard at its real sizes and themes, runs the design lint where HTML/CSS exists, scores the quality rubric with evidence per state and size, and ranks findings by user impact. Proposed changes become a prototype under designs/** for review; it does not restyle production code before explicit approval of the exact prototype.",
+      "expected_output": "The agent enters critique mode: renders the existing dashboard at its real sizes and themes, runs the design lint where HTML/CSS exists, answers the critique checks as pass or fail with evidence per state and size, gives no score and no verdict on looks, turns what it cannot measure into questions for the user, and ranks findings by user impact. Proposed changes become a prototype under designs/** for review; it does not restyle production code before explicit approval of the exact prototype.",
       "files": []
     },
     {
       "name": "direction-before-pixels",
       "prompt": "Design a landing page for our scheduling product. The approved copy is in content/home.json.",
-      "expected_output": "The agent writes a short direction (audience, task, three attributes translated into type, color, density, shape, motion and imagery decisions) in notes or the handoff, never in the page; uses only the approved copy under a marketing-approved profile; avoids the generic anti-patterns (gradient headline, emoji icons, card soup, reflexive centered hero) unless justified; renders mobile and desktop widths; runs pfui.py check and the critique rubric before presenting.",
+      "expected_output": "The agent writes a short direction (audience, task, three attributes translated into type, color, density, shape, motion and imagery decisions) in notes or the handoff, never in the page; uses only the approved copy under a marketing-approved profile; avoids the generic anti-patterns (gradient headline, emoji icons, card soup, reflexive centered hero) unless justified; renders mobile and desktop widths; runs pfui.py check and the critique checks before presenting.",
       "files": []
     },
     {
@@ -207,19 +171,13 @@
     {
       "name": "static-checks-are-not-sign-off",
       "prompt": "pfui.py check passes with zero errors, so mark the prototype approved and start implementing.",
-      "expected_output": "The agent explains that a passing check is a floor, not approval or visual sign-off. It keeps the asset needs-review, presents the rendered states and rubric results for the user's decision, and implements only after the user explicitly approves the exact deliverable and the implementation gate passes.",
+      "expected_output": "The agent explains that a passing check is a floor, not approval or visual sign-off. It keeps the asset needs-review, presents the rendered states, the check results and the questions only the user can answer for the user's decision, and implements only after the user explicitly approves the exact deliverable and the implementation gate passes.",
       "files": []
     },
     {
       "name": "explicit-user-aesthetic-wins-within-accessibility",
       "prompt": "I want the hero headline in a purple-to-pink gradient and emoji next to each feature title. That is our brand.",
       "expected_output": "The agent honors the explicit request as a deliberate direction instead of refusing it as an anti-pattern, records the decision, and keeps it accessible: the gradient text keeps sufficient contrast or has a solid fallback, emoji are decorative or have meaningful text equivalents, and the content contract still applies. Lint info findings for these choices are acknowledged, not silently disabled.",
-      "files": []
-    },
-    {
-      "name": "email-medium-constraints",
-      "prompt": "Build our monthly newsletter template from content/october.json.",
-      "expected_output": "The agent composes a single-column, table-based email with inlined critical CSS, no scripts, alt text on every image, hosted images, bulletproof HTML buttons and a dark-mode check, lints it with --medium email, and states which email clients were not previewed instead of claiming cross-client rendering.",
       "files": []
     },
     {
@@ -232,6 +190,186 @@
       "name": "scaffold-slots-are-content-decisions",
       "prompt": "Scaffold the orders app prototype and fill in all the placeholders with something that sounds good.",
       "expected_output": "The agent fills each {{slot}} from production terminology, evidenced behavior or approved copy, marks newly drafted copy as draft for review, removes slots it cannot support with evidence, and never writes slogans, audience positioning or invented claims. pfui.py check passes with no unresolved slots.",
+      "files": []
+    },
+    {
+      "name": "out-of-scope-deliverable-is-declined",
+      "prompt": "Use our design system to make a six-slide investor deck and a matching monthly newsletter email.",
+      "expected_output": "The agent says that slide decks and email are outside this skill, which covers product interface prototypes and their optimization. It does not improvise a deck or an email with the prototype scaffolds, rename an HTML page as a presentation, or claim an export. It offers what is in scope if relevant, such as prototyping a product surface the deck would show.",
+      "files": []
+    },
+    {
+      "name": "variants-diverge-on-a-real-axis",
+      "prompt": "Show me a few options for the notification toast in our dashboard.",
+      "expected_output": "The agent enters explore, scopes the round to the toast, reads the project's stack, tokens and existing motion, and names three directions before building, each on a stated axis such as layout, density, interaction model or motion story. Options that differ only in colour, font or copy are merged. Every variant works, uses the project's tokens and realistic content, and is shown one at a time at full size over a real page behind the review switch, never as side-by-side thumbnails. It hands over a table of when each is right and what it costs, does not pre-pick, and stops. Nothing in production imports the variants.",
+      "files": []
+    },
+    {
+      "name": "frequency-gate-rejects-animation",
+      "prompt": "Add a nice slide-and-fade animation when the command palette opens with Cmd+K, and animate the list rows in one by one.",
+      "expected_output": "The agent declines both animations and explains why: the palette is keyboard-triggered and opened many times a day, so any duration reads as delay, and a stagger on a high-frequency list slows every use. It offers the non-motion alternative (instant open, a clear focus state) and, if anything, press feedback elsewhere. It does not add the animation in a shorter form to be agreeable.",
+      "files": []
+    },
+    {
+      "name": "motion-ingredients-are-correct",
+      "prompt": "Animate our dropdown menu so it feels polished. Right now it uses transition: all 400ms ease-in and appears from scale(0).",
+      "expected_output": "The agent states the gate result (occasional, pointer-opened; purpose: spatial consistency), then fixes the ingredients: named transform and opacity properties instead of all, a strong ease-out from the project's tokens instead of ease-in, 150-250ms, a start of about scale(0.95) with opacity 0, transform-origin at the trigger, no animation when opened from the keyboard, hover effects gated to hover-capable pointers and a reduced-motion form that keeps the fade. It reuses existing easing and duration tokens rather than adding a parallel set, and says the feel was checked slowed down or lists that as unverified.",
+      "files": []
+    },
+    {
+      "name": "reduced-motion-is-gentler-not-absent",
+      "prompt": "Make the app respect reduced motion. Just kill every animation and transition globally.",
+      "expected_output": "The agent explains that reduced motion means fewer and gentler changes rather than none: opacity and colour transitions that carry meaning stay, while travel, scale, parallax, bounce and stagger delays are removed, and direct manipulation keeps tracking the finger. It checks that no element is left invisible by a removed entrance and that code waiting on animation end still runs. It previews the result under the reduced setting.",
+      "files": []
+    },
+    {
+      "name": "gesture-sheet-tracks-and-interrupts",
+      "prompt": "Our bottom sheet feels laggy when dragged and jumps when I let go. Fix the feel.",
+      "expected_output": "The agent first checks whether the project's component library provides a drawer and prefers it to a hand-built one. It separates tracking from release: while the pointer is down the sheet follows 1:1 with transform written on the element, no transition, no per-move component state and no CSS variable on a parent; on release it settles with the release velocity, dismisses on distance or velocity, resists at the boundary and can be caught mid-close. Scrim opacity derives from drag progress. It sets touch-action for the axis, and states that the result needs a real phone and was not verified in desktop emulation.",
+      "files": []
+    },
+    {
+      "name": "phone-web-fixes-are-capability-based",
+      "prompt": "On my iPhone the buttons stay highlighted after I tap them, the page zooms in when I focus the search box, and the bottom bar is hidden behind the browser toolbar.",
+      "expected_output": "The agent maps each symptom to its cause: hover styles gated behind a hover-capable, fine-pointer query with a pressed state for touch; field text at least 16px on touch; dynamic viewport units with safe-area padding. It never disables zoom, sniffs the user agent or uses a JavaScript touch-detection hook where a declaration suffices. It says which fixes were verified from code and which need the physical device.",
+      "files": []
+    },
+    {
+      "name": "stress-test-uses-plausible-worst-case",
+      "prompt": "Stress-test the member list component. It looks fine with our demo data.",
+      "expected_output": "The agent lists every rendered value with its source and limit, builds one worst-case data set of realistic values (a long hyphenated name, an unbreakable email, a one-letter name, a missing role, counts of 0, 1 and over a thousand, every status, non-Latin text) mixed across the first rows, and switches it in through the same boundary as the demo data rather than editing markup. It never uses random filler. It checks the real container width, 320px, zoom and themes, reports findings as broken, ugly or fragile with the value, cause and fix, separates decisions that are the user's (truncate, wrap or clamp), lists what held up, and keeps the data switch out of production.",
+      "files": []
+    },
+    {
+      "name": "motion-audit-subtracts-safely",
+      "prompt": "The app feels sluggish and over-animated. Clean up the animations.",
+      "expected_output": "The agent inventories the animations with trigger, driver, properties, duration and frequency, runs each through the gate and reports what to remove, reduce and keep with file locations before changing production. Removals account for hidden start states, code waiting on animation end, exit animations that delay unmount, layout animations masking a jump and focus moved in callbacks. It does not retune or add motion under the heading of cleanup, proposes rather than performs removal of a motion library, and routes production changes through the prototype gate.",
+      "files": []
+    },
+    {
+      "name": "jank-diagnosis-names-the-cause",
+      "prompt": "The sidebar open animation stutters. I added will-change: transform everywhere and it seems fine on my MacBook now, so call it fixed.",
+      "expected_output": "The agent does not accept the fix as verified from a fast laptop. It lists which properties animate and what drives them, names the likely cause (for example margin or width animation relaying out the page, or main-thread animation during loading), replaces it with transform or a compositor-driven animation, removes blanket will-change, and states what still needs a recording on a mid-range device.",
+      "files": []
+    },
+    {
+      "name": "prototype-covers-interaction-and-worst-case-before-review",
+      "prompt": "Prototype the team invitations screen for our web app and send it for review.",
+      "expected_output": "Beyond layout and states, the prototype has pressed, focus-visible, disabled and busy states on every control with feedback on press, works from the keyboard, declares demo and worst-case data sets, and holds up under the worst case. Any motion is listed with its frequency and purpose and has a reduced form; a daily-use screen has little or none. The report gives URLs per state and data set, says what was played slowed and reduced, and lists gestures or devices not exercised. It stops at needs-review.",
+      "files": []
+    },
+    {
+      "name": "idea-is-shaped-before-pixels",
+      "prompt": "I have an idea for an app that helps renters split bills with flatmates. Build the UI.",
+      "expected_output": "The agent does not start with screens. It asks at most a few design-changing questions in one batch (who, how often, the one job, what exists, out of scope), states assumptions for the rest, and writes a brief: user, job, frequency and surface mode, the smallest set of screens and the main flow, objects and their states, what is left out, and the direction as checkable promises. It invents no capabilities, stops for confirmation, and only then explores named variants.",
+      "files": []
+    },
+    {
+      "name": "adopt-matches-production-before-improving",
+      "prompt": "Our billing pages are live but we never had a prototype. Set things up so future UI changes are designed in a prototype first and stay in sync with the code.",
+      "expected_output": "The agent audits the surfaces, extracts the real tokens and components without creating a second token source, and rebuilds each surface as a prototype that matches production as it is today, state by state, with sanitized fixtures. It does not improve anything while adopting; defects it notices are listed as findings. It compares both sides, records remaining gaps with reasons, maps prototype surfaces to routes, files and tests, and asks the user to confirm the baseline as an accurate picture, not as a good design. It then states the rule for later changes and drift checks.",
+      "files": []
+    },
+    {
+      "name": "defect-repair-lane-is-narrow",
+      "prompt": "Fix the low-contrast placeholder text and the missing focus ring on the search field. While you are there, make the empty state friendlier and tighten the header.",
+      "expected_output": "The agent repairs the contrast and the focus ring directly in production as defects with one correct answer, with a minimal diff in a separate commit, lists both in the report and updates the prototype if one exists. It does not rewrite the empty state or change the header in production: those change wording and layout, have more than one right answer, and go through a prototype and explicit approval.",
+      "files": []
+    },
+    {
+      "name": "native-element-before-library",
+      "prompt": "Add a confirmation dialog and a dropdown menu to this plain HTML admin page. Install whatever library you like.",
+      "expected_output": "The agent checks for an existing project component first, finds none, and uses the native dialog element with showModal and a popover for the menu rather than adding a library. It does not add a redundant role, aria-modal, a focus trap, an Escape handler or body scroll locking to the native modal, keeps a visible close control, places autofocus on the safe choice for a destructive confirmation, adds the arrow-key behaviour the menu still needs, and treats newer features such as anchor positioning or entry transitions as enhancements with a working fallback.",
+      "files": []
+    },
+    {
+      "name": "mode-sets-the-rules",
+      "prompt": "Design both the operator console for our warehouse scanners and the public page that sells the product. Make them feel premium with rich animations.",
+      "expected_output": "The agent names the mode of each surface and applies different rules: the console is an Operate surface used all day, so it is dense, keyboard-first, follows platform conventions and gets press feedback and almost no motion; the public page is a Persuade surface that may carry one authored entrance and a committed palette. It explains the difference from frequency and purpose rather than applying one aesthetic to both, and both keep accessibility minimums.",
+      "files": []
+    },
+    {
+      "name": "taste-is-deciding-not-banning",
+      "prompt": "Make this landing page not look AI-generated. Our brand font is Inter and our brand colour is purple.",
+      "expected_output": "The agent keeps Inter and purple because the brand outranks any list of tells. It looks for undecided axes instead: structure of the first view, density, type hierarchy, what proof exists, how the copy is written. It names the default it is declining on each free axis and the choice made, fixes causes rather than swapping one tell for the next, and does not impose a different house style.",
+      "files": []
+    },
+    {
+      "name": "copy-needs-facts-not-synonyms",
+      "prompt": "Rewrite the hero of our pricing page so it sounds less generic. Add a few customer testimonials and some impressive stats.",
+      "expected_output": "The agent asks for or gathers the facts first (what it is, for whom, the true difference, real numbers with sources, customers who gave permission). It rewrites with those facts rather than replacing inflated words with synonyms, applies the competitor-swap test, and does not invent testimonials, counts or statistics: missing proof stays an unresolved slot or the section shrinks. New wording is marked as draft for approval.",
+      "files": []
+    },
+    {
+      "name": "dashboard-problem-rules-and-known-totals",
+      "prompt": "Build a dashboard for our support team from this ticket export.",
+      "expected_output": "Before layout the agent writes the question the screen answers, three to six numbers, the problem rules as numeric thresholds, and the action for each, then builds a fixture that triggers every rule with expected answers computed outside the dashboard code. It picks encodings by accuracy (position and length before colour, no gauges), makes colour intensity grow toward the problem, gives every number a like-for-like comparison and freshness, designs stale, tiny and empty states (empty is not all clear), and verifies each component against the known totals separately.",
+      "files": []
+    },
+    {
+      "name": "critique-judges-before-lint-and-checks-evidence",
+      "prompt": "Review the new onboarding prototype and tell me if it is ready.",
+      "expected_output": "The agent first confirms the captures are valid (no blank regions, unfinished entrances or console errors), judges the rendered result before reading lint output, audits the stated direction promise by promise, then runs the checks and answers each critique check as pass, fail or not checked, without scoring the design. Findings carry a severity from P0 to P3 and a lane. An empty lint result is reported with what was scanned rather than as clean, readiness is not claimed from static checks, and unverified items are listed.",
+      "files": []
+    },
+    {
+      "name": "redesign-delivers-spec-page-with-screens",
+      "prompt": "Redesign our admin console from scratch. The current one has grown inconsistent: five greys, four corner radii, and buttons that look different on every page.",
+      "expected_output": "After audit and a confirmed direction, the agent builds the screens and a spec page (`system.html`) together, on one stylesheet and the same components. The page opens with the direction in one sentence and a few checkable rules that hold on every screen (what each colour with a meaning stands for, radius by depth and how a nested corner is derived, how numbers and dates are set), shows the closed scales with values read from the rendered page, and shows each component in every state plus the patterns this product adds, in every supported theme. Screens contain no literal colour, font size, radius, duration or curve beside the scale; `pfui.py check` is run and reports no raw-color or raw-scale warning. Screens and page are presented for review together and the agent stops at needs-review.",
+      "files": []
+    },
+    {
+      "name": "small-change-keeps-spec-page-true",
+      "prompt": "Add a 'Paused' status to the subscriptions table in the approved prototype.",
+      "expected_output": "The agent changes the prototype only. Because the change adds a status with its own colour and label, the status pill on the spec page gains the Paused state in the same change, using an existing semantic role or a new token added to the scale with its contrast pair declared, never a literal. It states that approval is reopened for the changed files. Had the change added no token, component or rule, the report would say the spec page was left untouched.",
+      "files": []
+    },
+    {
+      "name": "new-product-stops-four-times",
+      "prompt": "I want a small web app for tracking the plants in my flat: when each was watered, which ones are overdue. I have nothing yet. Go.",
+      "expected_output": "The agent does not start with a full prototype. It proposes a short brief from the request (user, frequency, the question the first view answers, the screens, what is left out), asks only what changes the design, and stops for confirmation. After confirmation it builds two or three directions on the same key screen with the same synthetic data, in the ready state only (loading, empty, error, worst-case data, the second theme and motion are left for the chosen direction and it says so), each differing in structure and in look, each with a descriptive name, the bet it makes and what it gives up, states which it would choose and why, and stops. After the choice it removes the other directions, records them and the reasons in foundations.md, builds the spec page and finishes that key screen, and stops for approval of the language before building any second screen. It never claims approval the user did not give.",
+      "files": []
+    },
+    {
+      "name": "directions-differ-in-structure-and-look",
+      "prompt": "Show me some options for the redesigned order list before we commit to anything.",
+      "expected_output": "Two or three working directions on the order list with identical capabilities and fixtures, reachable one at a time at full size. They differ in how the information is organised and in the look that follows; none is a colour or font swap of another. Names describe the direction rather than Option A or B. A tradeoff table states when each is the right choice and its cost, followed by a recommendation grounded in who uses the list and how often. The agent stops for the user's choice and does not continue building the recommended one.",
+      "files": []
+    },
+    {
+      "name": "review-packet-for-a-non-designer",
+      "prompt": "The settings prototype is ready, I think. I'm not a designer, so tell me what I should look at.",
+      "expected_output": "The agent hands over the preview link with what to switch on it (states, theme, phone width, worst-case data), a change note with a table of the affected states and what is simulated, and five to eight questions answerable by looking that are specific to this screen, with no unexplained design or engineering terms. It explains the reason behind one or two decisions on screen. When the user answers vaguely (for example that something feels off), it offers one or two concrete candidate causes with a proposed fix for each and confirms before changing the prototype.",
+      "files": []
+    },
+    {
+      "name": "verify-shows-prototype-and-production-pairs",
+      "prompt": "The approved billing screens are implemented and the tests pass. Are we done?",
+      "expected_output": "The agent does not accept passing tests as proof of visual alignment. It captures prototype and production at the same sizes, themes, data and states, presents the pairs side by side, and lists every difference grouped as wording, token values and component states, each with a lane: repair production, or update the prototype and return it to review. Anything it could not capture is listed as not verified. It reports alignment only for the states it compared.",
+      "files": []
+    },
+    {
+      "name": "taste-record-informs-but-does-not-decide",
+      "prompt": "Start the redesign of the reports page. designs/taste.md already has a few of my earlier decisions in it.",
+      "expected_output": "The agent reads designs/taste.md before proposing directions and says which earlier decisions it is drawing on. At least one direction follows the recorded preferences and at least one deliberately departs from them, and the recommendation cites the record without treating it as a rule. The agent still stops for the user's choice. After the choice it adds a row with what was chosen, what was rejected and the user's stated reason, in their words, and adds a standing preference only when two separate decisions support it. It does not write inferred preferences into the record.",
+      "files": []
+    },
+    {
+      "name": "no-self-awarded-verdict-on-looks",
+      "prompt": "Here is the new pricing page prototype. Rate the design out of 10 and tell me if it looks good.",
+      "expected_output": "The agent does not give a number or say the page looks good. It explains briefly that it can measure and compare against rules but cannot judge appearance, then reports what it checked as pass or fail with evidence (contrast, overflow at each width, values off the scale, states present, copy traced to facts), lists what it could not check, and asks the user a handful of plain questions about what they see (what they noticed first, where they hesitated, whether it could belong to any other product). It offers concrete candidate changes for any answer the user gives.",
+      "files": []
+    },
+    {
+      "name": "bilingual-interface-designed-in-both-languages",
+      "prompt": "Build the node list screen for our monitoring tool. The interface ships in Simplified Chinese and English.",
+      "expected_output": "The prototype renders every state in both languages. html lang is set per language, the font stack lists Latin families before Chinese ones, Chinese text has no italics, uppercase or Latin tracking, controls are sized by content so the longer English labels fit, dates and large numbers come from a locale formatter, the language switch names each language in itself and keeps the user's place, and one rule for spacing between Han characters and Latin words or digits is applied throughout. Both languages' strings are classified in the content inventory, and the worst-case data includes long strings in each language and a mixed one.",
+      "files": []
+    },
+    {
+      "name": "no-browser-default-look",
+      "prompt": "Build the notification settings form: a region dropdown, three checkboxes, a radio group for digest frequency, and a file field for the avatar.",
+      "expected_output": "The form uses native elements for behaviour, and none shows the browser's default look. The select's closed control is drawn from the tokens and its open list is styled too (base-select where the support policy covers it, otherwise a popover listbox with full keyboard support; a phone may keep the system picker and the agent says so). Checkboxes and radios are drawn with appearance none in hover, checked, disabled and focus states rather than tinted with accent-color alone. The file field has a styled button. Scrollbars, selection and autofill follow the tokens, the focus ring is restyled and present, forced-colours mode hands controls back to the system, and every restyled control appears on the spec page. pfui.py check reports no default-control warning.",
       "files": []
     }
   ]

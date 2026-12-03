@@ -18,7 +18,10 @@ tools, and preserve unrelated records.
 }
 ```
 
-One record per exact path relative to the design project; use forward slashes,
+A prototype has two records: its entry and its spec page (`system.html`). The
+spec page is approved first, at the language freeze, and its approval stands
+until a rule or a scale step on it changes. One record per exact path relative
+to the design project; use forward slashes,
 no absolute paths or parent traversal. Status is `draft`, `needs-review`,
 `changes-requested`, or `approved`. On approval, set `approvalEvidence` to a
 concise reference to the actual user instruction and reviewed version. Do not
@@ -47,7 +50,7 @@ binary assets. It rejects symlinks in that list. Production mappings may evolve;
 changing prototype mappings requires review. The validator cannot discover every
 runtime dependency or judge consent: audit the file list and actual user approval.
 
-For standalone decks, system previews and visuals, this record is optional unless
+For standalone prototypes and design-system previews, this record is optional unless
 approval tracking is needed. Do not fabricate UI contracts or Git commits to use
 it. Record the source revision in handoff when approval exists.
 

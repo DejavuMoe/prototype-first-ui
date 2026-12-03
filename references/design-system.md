@@ -20,7 +20,8 @@ When no system exists, start with `pfui.py init system --name "<Brand>"`:
   modes and declared contrast pairs;
 - `tokens.css`: generated custom properties (`pfui.py tokens build`);
 - `base.css`: components in cascade layers, so project CSS always overrides;
-- `params.js`: review parameters for theme, density, platform and state;
+- `params.js`: review parameters for theme, density, platform, state,
+  variant, data set and motion;
 - `components.html`: a live gallery with contrast readouts and theme, density
   and platform switches;
 - `foundations.md`: intent, direction, consumption recipe and known gaps.
@@ -28,11 +29,65 @@ When no system exists, start with `pfui.py init system --name "<Brand>"`:
 Treat the starter as neutral raw material. Re-brand it before using it for a
 real product, and keep only what the project needs.
 
+For a new product, record the system from what was built rather than writing a
+rulebook first: a system written before any screen gets defended against
+reality. Before creating anything, take stock of the tokens and components that
+already exist; consolidate a pattern into the shared system once it is used
+three times with the same intent, not before.
+
+## The spec page
+
+Screens and their language are settled together, not one after the other. Every
+prototype that sets or changes the language carries one live page,
+`system.html`, showing what its screens are made of. `pfui.py init app|site`
+writes it from the system gallery; in a framework project it is a route or a
+story that imports the real components.
+
+- **Same source.** It loads the stylesheet and components the screens load. A
+  specimen is the real class or component, never a drawing of one, so the page
+  cannot drift from the screens without someone editing it.
+- **Values are read, not typed.** Token names sit beside values taken from the
+  rendered page (`data-token="--radius-md"`), contrast is measured live, and
+  durations and curves play.
+- **The language in words.** It opens with the direction in one sentence and
+  the few rules that hold on every screen: what each colour with a meaning
+  stands for (download is blue and upload is orange, in the chart, the card and
+  the list), how radius follows depth and how a nested corner is derived (outer
+  radius minus the gap), how numbers and dates are set, what never animates.
+  Each rule can be checked against any screen; none is an adjective.
+- **Foundations as closed scales.** Colour roles, type sizes, weights, line
+  heights, spacing, icon sizes, radii, elevation, durations and curves, each a
+  short list. `pfui.py check` reports a literal written beside the scale
+  [raw-scale, raw-color]. When a screen needs a value the scale lacks, extend
+  the scale and the page first, then use it.
+- **Components in every state**, the base set and the patterns this product
+  adds (its status pill, its record card, its chart), with content taken from
+  the fixtures the screens use.
+- **Every supported theme**, side by side or by switch, at the densities and
+  platforms in scope.
+
+Start the page with the first screen and add a component to it when a screen
+adds one. When a screen and the page disagree, one of them is wrong: decide
+which and fix it. A change that adds no token, component or rule leaves the
+page untouched; say so in the report.
+
+The page is reviewed and approved with the screens. For product UI it is one of
+the prototype files in `ui-contract.json`, so editing it reopens approval like
+any other. In a new product or a redesign the page and one finished key screen
+are approved first ([language freeze](workflow.md#b3-language-freeze)), and the
+remaining screens are then built from it.
+During implementation it is the reference for tokens and component states:
+production carries the same values in its own format, and `verify` compares the
+production component preview with the page.
+
 ## Token architecture
 
 1. **Primitives**: ramps by hue (`color.neutral.*`, `color.blue.*`), the type
    scale, spacing, radii, shadows, durations, easing. Generate color ramps in
-   OKLCH (`pfui.py tokens ramp`) so steps are perceptually even.
+   OKLCH (`pfui.py tokens ramp`) so steps are perceptually even. Motion is part
+   of the system: a short duration scale (press, overlay, dialog, sheet) and a
+   few curves (`out` to enter and exit, `in-out` to move, `standard` for colour,
+   `sheet` for drawers), never an ease-in ([motion](motion.md)).
 2. **Semantic roles**: what a value is for: `color.bg.canvas|surface|raised|field`,
    `color.text.primary|secondary|tertiary|link|on-accent`,
    `color.border.subtle|default|control`, `color.accent.*`, `color.focus.ring`,
@@ -68,14 +123,14 @@ real product, and keep only what the project needs.
    silently replace a brand font or add dark mode outside scope.
 4. Specify each component: anatomy; variants and sizes; states (hover, pressed,
    focus-visible, disabled, busy, selected, invalid); content limits and
-   truncation; keyboard and screen-reader behavior; platform differences; use
-   and avoid guidance. Point to production exports when they exist and run real
+   truncation; keyboard and screen-reader behavior; motion (what animates, from
+   which origin, with which tokens, and its reduced form); platform differences;
+   use and avoid guidance. Point to production exports when they exist and run real
    components in the project's preview environment rather than painting
    look-alike copies.
-5. Show composition: how components assemble into a screen, a chart, a slide
-   or a print page. Share identity and semantics across media; adapt density,
-   type size, units and interaction to each medium rather than scaling a web
-   page.
+5. Show composition: how components assemble into a screen and a flow. Share
+   identity and semantics across platforms; adapt density, type size, units and
+   interaction to each platform rather than scaling a web page.
 
 For extraction from an existing library, map documented props and exports and
 test representative states. Do not claim full coverage after inspecting a few

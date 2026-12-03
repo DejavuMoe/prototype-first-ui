@@ -3,13 +3,13 @@
 
 Checks constraints a machine can verify without rendering: accessible names and
 labels, focus styles, zoom, contrast of resolvable color pairs, motion
-preferences, target sizes, token discipline (raw colors, type/radius/shadow/z
-scales), unresolved placeholders, broken or remote assets, and medium-specific
-rules for email. Standard library only.
+preferences and motion craft (easing, duration, properties, hover gating),
+target sizes, token discipline (raw colors, type/radius/shadow/z scales),
+unresolved placeholders and broken or remote assets. Standard library only.
 
 A clean lint is a floor, not a verdict. It does not render the page, so it
-cannot judge hierarchy, layout, clipping, real focus order, image contrast or
-whether copy is truthful and necessary. Configure with ``pfui.json``:
+cannot judge hierarchy, layout, clipping, real focus order, image contrast, how
+motion feels or whether copy is truthful and necessary. Configure with ``pfui.json``:
 
     {"platform": "web", "medium": "ui",
      "lint": {"disable": ["emoji-icon"], "severity": {"raw-color": "error"},
@@ -34,7 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from design_tokens import NAMED_COLORS, composite, contrast_ratio, parse_css_color  # noqa: E402
 
 SEVERITIES = ("error", "warn", "info")
-MEDIA = ("ui", "site", "deck", "doc", "email")
+MEDIA = ("ui", "site")
 PLATFORMS = ("web", "desktop", "ios", "android")
 TARGET_MIN = {"web": 24, "desktop": 24, "ios": 44, "android": 48}
 
@@ -52,6 +52,7 @@ RULES: Dict[str, Tuple[str, str]] = {
     "heading-skip": ("warn", "Do not skip heading levels."),
     "positive-tabindex": ("warn", "Positive tabindex breaks the natural focus order."),
     "static-click": ("warn", "Click handlers belong on buttons or links, not static elements."),
+    "default-control": ("warn", "Control left with the browser's default look; keep the native element and draw it from the tokens (appearance: none or base-select)."),
     "autoplay-media": ("warn", "Autoplaying media must be muted and pausable."),
     "table-header": ("warn", "Data tables need <th> headers (role=presentation for layout tables)."),
     "remote-asset": ("warn", "Remote assets cannot be frozen for review, break offline and leak requests; copy locally with provenance."),
@@ -72,6 +73,7 @@ RULES: Dict[str, Tuple[str, str]] = {
     "font-size-min": ("warn", "Text smaller than the medium's legible minimum."),
     "font-family-count": ("warn", "More than three type families."),
     "raw-color": ("warn", "Literal colors bypass the token system; use semantic color tokens."),
+    "raw-scale": ("warn", "Literal font sizes, radii, durations or curves beside a token scale; take the value from the scale or add a step to it."),
     "z-index-scale": ("warn", "Unbounded z-index values; use a small layer scale."),
     "radius-scale": ("info", "Many distinct corner radii; use the radius scale."),
     "shadow-scale": ("info", "Many distinct shadows; use the elevation scale."),
@@ -82,15 +84,13 @@ RULES: Dict[str, Tuple[str, str]] = {
     "gradient-text": ("info", "Gradient-clipped text is a common generic flourish; confirm it is a deliberate brand choice and readable."),
     "font-size-px": ("info", "Most font sizes use px; rem respects the reader's font-size setting."),
     "color-scheme": ("info", "Dark theme without color-scheme; native controls and scrollbars stay light."),
-    # Email medium
-    "email-script": ("error", "Email clients strip scripts."),
-    "email-external-css": ("warn", "Many email clients ignore linked stylesheets; inline critical CSS."),
-    "email-layout": ("warn", "Flexbox/grid are unreliable in email clients; use tables for structure."),
-    "email-position": ("warn", "Positioned elements break in many email clients."),
-    "email-width": ("warn", "Fixed widths above 640px overflow common email panes."),
+    # Motion and interaction craft
+    "ease-in": ("warn", "ease-in starts slowly, so the interface feels sluggish; use ease-out to enter or exit and ease-in-out to move on screen."),
+    "scale-zero": ("warn", "scale(0) makes an element appear from nowhere; start from scale(0.9-0.97) with opacity 0."),
+    "motion-duration": ("info", "UI motion longer than 500ms; most transitions belong at 100-300ms, sheets and drawers up to 500ms."),
+    "layout-animation": ("info", "Transition on a layout property (width, height, margin, top, ...); animate transform or opacity."),
+    "hover-motion": ("info", "Hover transform outside @media (hover: hover); touch devices leave it stuck after a tap."),
 }
-EMAIL_DISABLED = {"remote-asset", "reduced-motion", "missing-main", "no-focus-style", "raw-color", "font-size-px", "inline-style"}
-EMAIL_ONLY = {rule for rule in RULES if rule.startswith("email-")}
 
 IGNORED_DIRS = {".git", "node_modules", "dist", "build", "coverage", "__pycache__", ".cache", "screenshots", "exports"}
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
@@ -123,6 +123,86 @@ COLOR_PROPERTIES = re.compile(
     r"outline(?:-color)?|fill|stroke|text-decoration(?:-color)?|caret-color|accent-color|column-rule(?:-color)?|box-shadow|text-shadow)$"
 )
 INTERACTIVE_SELECTOR = re.compile(r"(?:^|[\s>+~,(])(?:button|\[role=\"?button\"?\])|\.(?:btn|button|icon-button|chip|tab|close)\b", re.IGNORECASE)
+TIMING_PROPERTIES = {"transition", "animation", "transition-timing-function", "animation-timing-function"}
+EASE_IN = re.compile(r"(?<![\w-])ease-in(?![\w-])")
+CUBIC_BEZIER = re.compile(r"cubic-bezier\(\s*([^()]*)\)")
+LAYOUT_TRANSITION = re.compile(r"(?<![\w-])(width|height|min-width|max-width|min-height|max-height|block-size|inline-size|min-block-size|max-block-size|min-inline-size|max-inline-size|top|left|right|bottom|margin(?:-[a-z-]+)?|padding(?:-[a-z-]+)?|inset(?:-[a-z-]+)?)(?![\w-])")
+TIME_VALUE = re.compile(r"(?<![\w.-])(\d*\.?\d+)(ms|s)\b")
+HOVER_CAPABLE = re.compile(r"hover\s*:\s*hover")
+SCALE_ZERO = re.compile(r"(?<![\w-])scale(?:3d)?\(\s*0(?:\.0+)?\s*(?:,\s*0(?:\.0+)?\s*)*\)|(?<![\w-])scale\s*:\s*0(?:\.0+)?\s*(?=[;}])")
+
+
+def ease_in_shaped(curve: str) -> bool:
+    """True for cubic-bezier curves that start slow and end fast, like ease-in."""
+    try:
+        x1, y1, x2, y2 = (float(part) for part in curve.split(","))
+    except ValueError:
+        return False
+    return x1 >= 0.3 and y1 <= 0.1 and x2 >= 0.9 and y2 >= 0.9
+
+
+def longest_duration(prop: str, value: str) -> float:
+    """Longest finite duration in ms; loops and deliberately linear progress are ignored."""
+    if prop not in {"transition", "animation", "transition-duration", "animation-duration"} or "var(" in value:
+        return 0.0
+    longest = 0.0
+    for segment in re.sub(r"\([^()]*\)", "", value).split(","):
+        if "infinite" in segment or "linear" in segment:
+            continue
+        match = TIME_VALUE.search(segment)
+        if match:
+            longest = max(longest, float(match.group(1)) * (1000.0 if match.group(2) == "s" else 1.0))
+    return longest
+
+
+SCALE_LENGTH = re.compile(r"^-?\d*\.?\d+(?:px|rem|pt)$", re.IGNORECASE)
+SCALE_TIME = re.compile(r"(?<![\w.-])(\d*\.?\d+)(ms|s)\b", re.IGNORECASE)
+SCALE_NAMES = {
+    "font size": re.compile(r"(?:^|-)(?:font-size|fs|text-size|type-size)(?:-|$)"),
+    "radius": re.compile(r"(?:^|-)(?:radius|r|rounded|corner)(?:-|$)"),
+}
+
+
+def scales_defined(declarations: Sequence["Declaration"]) -> Set[str]:
+    """Which closed scales the custom properties define: font size, radius, duration, easing."""
+    found: Set[str] = set()
+    for decl in declarations:
+        if not decl.prop.startswith("--"):
+            continue
+        value = decl.value.strip()
+        for kind, pattern in SCALE_NAMES.items():
+            if pattern.search(decl.prop[2:]) and (SCALE_LENGTH.match(value) or "clamp(" in value):
+                found.add(kind)
+        if re.fullmatch(r"\d*\.?\d+m?s", value, re.IGNORECASE):
+            found.add("duration")
+        if "cubic-bezier(" in value:
+            found.add("easing")
+    return found
+
+
+def off_scale(prop: str, value: str) -> Optional[str]:
+    """The scale a literal value bypasses, or None when the value is relative, zero or already a token."""
+    plain = re.sub(r"var\([^()]*(?:\([^()]*\)[^()]*)*\)", "", value).strip()
+    if prop == "font-size":
+        return "font size" if SCALE_LENGTH.match(plain) else None
+    if re.fullmatch(r"border(?:-[a-z]+)*-radius", prop):
+        for part in plain.replace("/", " ").split():
+            px = to_px(part)
+            if SCALE_LENGTH.match(part) and px is not None and 0 < px < 999:
+                return "radius"
+        return None
+    if prop in {"transition", "animation", "transition-duration", "animation-duration", "transition-timing-function", "animation-timing-function"}:
+        if "cubic-bezier(" in plain:
+            return "easing"
+        if prop in {"transition-timing-function", "animation-timing-function"}:
+            return None
+        flat = re.sub(r"\([^()]*\)", "", plain)
+        # A sub-millisecond value is the reduced-motion floor, not a design decision.
+        if any(float(match.group(1)) * (1000.0 if match.group(2).lower() == "s" else 1.0) > 1 for match in SCALE_TIME.finditer(flat)):
+            return "duration"
+    return None
+
+
 MOTION_TRANSITION = re.compile(r"\b(?:all|transform|translate|scale|rotate|top|left|right|bottom|margin|width|height|inset)\b")
 
 
@@ -348,6 +428,7 @@ class Stylesheet:
         self._newlines = [index for index, character in enumerate(cleaned) if character == "\n"]
         self._offset = line_offset
         self._text = cleaned
+        self._cleaned = cleaned
         for match in re.finditer(r"url\(\s*(['\"]?)([^'\")]+)\1\s*\)", cleaned):
             self.urls.append((match.group(2).strip(), self.line_at(match.start())))
         self._parse(0, len(cleaned), ())
@@ -442,6 +523,10 @@ class Stylesheet:
                 selector = prelude if not parent_selector else self._nest(parent_selector, prelude)
                 self._rule(selector, body_start, body_end, media, position)
             position = close + 1
+
+    def scale_zero_lines(self) -> List[int]:
+        """Lines that scale to zero, including inside @keyframes (which are not parsed into rules)."""
+        return sorted({self.line_at(match.start()) for match in SCALE_ZERO.finditer(self._cleaned)})
 
     @staticmethod
     def _nest(parent: str, child: str) -> str:
@@ -561,9 +646,7 @@ class Linter:
     def active(self, rule: str) -> bool:
         if rule in self.config.disabled:
             return False
-        if self.config.medium == "email":
-            return rule not in EMAIL_DISABLED
-        return rule not in EMAIL_ONLY
+        return True
 
     def add(self, rule: str, file: str, line: int, message: str, severity: Optional[str] = None) -> None:
         if not self.active(rule):
@@ -753,11 +836,7 @@ class Linter:
                     emoji_hits += 1
                     if emoji_hits <= 5:
                         self.add("emoji-icon", label, element.line, "Emoji in <%s> text: %r" % (tag, own.strip()[:40]))
-            if self.config.medium == "email" and tag == "link" and "stylesheet" in attrs.get("rel", "").lower():
-                self.add("email-external-css", label, element.line, "Linked stylesheet in email")
 
-        if self.config.medium == "email" and document.scripts:
-            self.add("email-script", label, 1, "%d <script> element(s) in email HTML" % document.scripts)
         if len(document.inline_styles) > 12:
             self.add("inline-style", label, document.inline_styles[0][1], "%d inline style attributes" % len(document.inline_styles))
         self.scan_text(document, label)
@@ -793,6 +872,30 @@ class Linter:
         rules = [rule for sheet in sheets for rule in sheet.rules]
         if not declarations:
             return
+
+        # Native controls keep their behaviour but never the browser's drawing.
+        restyled = [
+            rule.selector for rule in rules
+            if any(decl.prop in {"appearance", "-webkit-appearance"} and decl.value.strip().lower() not in {"auto", "revert", "initial", "unset"} for decl in rule.decls)
+            and not any("forced-colors" in prelude for prelude in rule.media)
+        ]
+        for document in documents:
+            plain: List[Tuple[str, int]] = []
+            for element in document.elements:
+                kind = element.tag if element.tag in {"select", "progress", "meter"} else None
+                if element.tag == "input" and element.attrs.get("type", "").lower() in {"checkbox", "radio", "range"}:
+                    kind = "input"
+                if kind is None or "hidden" in element.attrs:
+                    continue
+                classes = element.attrs.get("class", "").split()
+                tag_pattern = re.compile(r"(?<![\w.#-])%s(?![\w-])" % kind)
+                if any(tag_pattern.search(selector) or any(re.search(r"\.%s(?![\w-])" % re.escape(name), selector) for name in classes) for selector in restyled):
+                    continue
+                shown = "<%s%s>" % (element.tag, " type=%s" % element.attrs["type"] if element.tag == "input" else "")
+                plain.append((shown, element.line))
+            if plain:
+                names = sorted({shown for shown, _line in plain})
+                self.add("default-control", self.rel(document.path), plain[0][1], "%d control(s) keep the browser's default look: %s" % (len(plain), ", ".join(names)))
         all_media = [prelude for sheet in sheets for prelude in sheet.media_preludes]
         has_reduced_motion = any("prefers-reduced-motion" in prelude for prelude in all_media)
         focus_visible_rules = [rule for rule in rules if ":focus-visible" in rule.selector or ":focus" in rule.selector]
@@ -839,6 +942,29 @@ class Linter:
         for decl in declarations:
             if decl.prop in {"transition", "transition-property"} and re.search(r"(?:^|[\s,])all(?:[\s,]|$)", decl.value.lower()):
                 self.add("transition-all", decl.file, decl.line, "%s { %s: %s }" % (decl.selector, decl.prop, decl.value))
+        for decl in declarations:
+            lowered = decl.value.lower()
+            shown = "%s { %s: %s }" % (decl.selector, decl.prop, decl.value)
+            if decl.prop in TIMING_PROPERTIES and (EASE_IN.search(lowered) or any(ease_in_shaped(curve) for curve in CUBIC_BEZIER.findall(lowered))):
+                self.add("ease-in", decl.file, decl.line, shown)
+            if decl.prop in {"transition", "transition-property"}:
+                layout = sorted(set(LAYOUT_TRANSITION.findall(lowered)))
+                if layout:
+                    self.add("layout-animation", decl.file, decl.line, "%s transitions %s" % (decl.selector, ", ".join(layout)))
+            longest = longest_duration(decl.prop, lowered)
+            reduced = "data-motion" in decl.selector or any("prefers-reduced-motion" in prelude for prelude in decl.media)
+            if longest > 500 and not reduced:
+                self.add("motion-duration", decl.file, decl.line, "%s runs for %gms" % (shown, longest))
+            if (
+                decl.prop in {"transform", "scale", "translate", "rotate"}
+                and ":hover" in decl.selector
+                and lowered.strip() not in {"none", "initial", "unset", "inherit"}
+                and not any(HOVER_CAPABLE.search(prelude) for prelude in decl.media)
+            ):
+                self.add("hover-motion", decl.file, decl.line, shown)
+        for sheet in sheets:
+            for line in sheet.scale_zero_lines():
+                self.add("scale-zero", sheet.file, line, "scale(0) at line %d" % line)
 
         important = [
             decl for decl in declarations
@@ -851,7 +977,7 @@ class Linter:
         sizes: Dict[float, Declaration] = {}
         px_sizes = 0
         literal_sizes = 0
-        minimum = {"deck": 24.0, "doc": 10.0}.get(self.config.medium, 12.0)
+        minimum = 12.0
         for decl in declarations:
             if decl.prop != "font-size" or decl.file in token_files or "var(" in decl.value or "calc(" in decl.value:
                 continue
@@ -865,7 +991,7 @@ class Linter:
                 px_sizes += 1
             sizes.setdefault(round(px, 2), decl)
             if 0 < px < minimum and not any("print" in prelude for prelude in decl.media):
-                self.add("font-size-min", decl.file, decl.line, "font-size %s (%.1fpx) is below %gpx for %s" % (decl.value, px, minimum, self.config.medium))
+                self.add("font-size-min", decl.file, decl.line, "font-size %s (%.1fpx) is below %gpx" % (decl.value, px, minimum))
         if len(sizes) > 10:
             first = min(sizes.values(), key=lambda decl: decl.line)
             self.add("font-size-scale", first.file, first.line, "%d distinct font sizes: %s" % (len(sizes), ", ".join("%gpx" % size for size in sorted(sizes))))
@@ -895,6 +1021,26 @@ class Linter:
             sample = ", ".join("%s:%d" % (item.prop, item.line) for item in items[:4])
             message = "%d literal color(s) outside tokens (%s%s)" % (len(items), sample, ", ..." if len(items) > 4 else "")
             self.add("raw-color", file, items[0].line, message, None if has_tokens else "info")
+
+        # A closed scale: once a token file defines sizes, radii, durations or
+        # curves, a literal beside it is a value the system does not know.
+        defined = scales_defined(declarations) if token_files else set()
+        off_by_file: Dict[str, List[Tuple[Declaration, str]]] = {}
+        for decl in declarations:
+            if not defined or decl.prop.startswith("--") or decl.file in token_files:
+                continue
+            if any("prefers-reduced-motion" in prelude or "forced-colors" in prelude or "print" in prelude for prelude in decl.media):
+                continue
+            kind = off_scale(decl.prop, decl.value)
+            if kind in defined:
+                off_by_file.setdefault(decl.file, []).append((decl, kind))
+        for file, found in off_by_file.items():
+            kinds = Counter(kind for _decl, kind in found)
+            sample = ", ".join("%s:%d" % (decl.prop, decl.line) for decl, _kind in found[:4])
+            message = "%d value(s) off the token scale: %s (%s%s)" % (
+                len(found), ", ".join("%d %s" % (count, kind) for kind, count in sorted(kinds.items())), sample, ", ..." if len(found) > 4 else "",
+            )
+            self.add("raw-scale", file, found[0][0].line, message, None if len(found) >= 3 else "info")
 
         z_values: Dict[int, Declaration] = {}
         for decl in declarations:
@@ -975,16 +1121,6 @@ class Linter:
         if has_dark and not any(decl.prop == "color-scheme" for decl in declarations):
             self.add("color-scheme", sheets[0].file, 1, "Dark theme rules found but color-scheme is never set")
 
-        if self.config.medium == "email":
-            for decl in declarations:
-                if decl.prop == "display" and decl.value.strip().lower() in {"flex", "inline-flex", "grid", "inline-grid"}:
-                    self.add("email-layout", decl.file, decl.line, "display:%s in email CSS" % decl.value)
-                if decl.prop == "position" and decl.value.strip().lower() in {"absolute", "fixed", "sticky"}:
-                    self.add("email-position", decl.file, decl.line, "position:%s in email CSS" % decl.value)
-                if decl.prop in {"width", "min-width"}:
-                    px = to_px(decl.value)
-                    if px is not None and px > 640:
-                        self.add("email-width", decl.file, decl.line, "%s:%s exceeds 640px" % (decl.prop, decl.value))
 
     # -- contrast ----------------------------------------------------------
 

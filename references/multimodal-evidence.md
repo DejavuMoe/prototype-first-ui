@@ -94,6 +94,10 @@ explicit user instruction.
 - Separate meaningful interaction timing from decorative motion.
 - Record approximate timing only when frames or metadata support it; do not claim
   frame-perfect values from casual observation.
+- A recording is a motion reference: note what moves, in what order, from which
+  origin and how it reacts to interruption, then choose curves and durations
+  from the project's tokens or [motion](motion.md) rather than guessing values
+  off the video.
 - Provide reduced-motion or non-motion behavior where the product requires it.
 
 ### Figma and design files

@@ -53,7 +53,7 @@
     .doc-type__meta strong { font-family: var(--font-family-sans); font-size: var(--font-size-sm); color: var(--color-text-primary); }
     .doc-scale { display: flex; flex-direction: column; gap: var(--space-2); }
     .doc-scale__row { display: grid; grid-template-columns: 4rem 3.5rem minmax(0, 1fr); align-items: center; gap: var(--space-3); font-family: var(--font-family-mono); font-size: var(--font-size-xs); color: var(--color-text-secondary); }
-    .doc-scale__bar { height: 0.75rem; border-radius: 2px; background: var(--color-accent-default); }
+    .doc-scale__bar { height: 0.75rem; border-radius: var(--radius-full); background: var(--color-accent-default); }
     .doc-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: var(--space-5); }
     .doc-tile { display: grid; place-items: center; height: 6rem; background: var(--color-bg-surface); border: 1px solid var(--color-border-default); font-family: var(--font-family-mono); font-size: var(--font-size-xs); color: var(--color-text-secondary); }
     .doc-elev { border-color: transparent; border-radius: var(--radius-lg); }
@@ -64,11 +64,18 @@
     .doc-frame .app__sidebar { position: static; height: auto; }
     .doc-legend { display: flex; flex-wrap: wrap; gap: var(--space-4); font-size: var(--font-size-sm); color: var(--color-text-secondary); }
     .doc-legend span { display: inline-flex; align-items: center; gap: var(--space-2); }
-    .doc-legend i { width: 0.75rem; height: 0.75rem; border-radius: 3px; }
+    .doc-legend i { width: 0.75rem; height: 0.75rem; border-radius: var(--radius-sm); }
     .doc-bars { display: flex; flex-direction: column; gap: var(--space-2); }
     .doc-bars__row { display: grid; grid-template-columns: 6rem minmax(0, 1fr) 3rem; align-items: center; gap: var(--space-3); font-size: var(--font-size-sm); }
-    .doc-bars__bar { height: 0.875rem; border-radius: 0 3px 3px 0; }
+    .doc-bars__bar { height: 0.875rem; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
     .doc-bars__value { text-align: end; font-variant-numeric: tabular-nums; color: var(--color-text-secondary); }
+    .doc-motion { display: flex; flex-direction: column; gap: var(--space-3); }
+    .doc-motion__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+    .doc-motion__row { display: grid; grid-template-columns: 9rem 17rem minmax(0, 1fr); align-items: center; gap: var(--space-3); font-family: var(--font-family-mono); font-size: var(--font-size-xs); color: var(--color-text-secondary); }
+    .doc-motion__track { container-type: inline-size; padding: var(--space-1); border-radius: var(--radius-full); background: var(--color-bg-sunken); }
+    .doc-motion__track i { display: block; width: 1rem; height: 1rem; border-radius: var(--radius-full); background: var(--color-accent-default); transition: translate var(--d, var(--duration-base)) var(--e, var(--easing-out)); }
+    .doc-motion.is-played .doc-motion__track i { translate: calc(100cqi - 100%) 0; }
+    .doc-rules { display: flex; flex-direction: column; gap: var(--space-2); max-width: 44rem; padding-inline-start: var(--space-5); }
     @media (max-width: 1023px) {
       .doc-layout { grid-template-columns: minmax(0, 1fr); padding-inline: var(--space-4); }
       .doc-toc { display: none; }
@@ -136,10 +143,12 @@
   <div class="doc-layout">
     <nav class="doc-toc" aria-label="Sections">
       <div class="nav">
+        <!-- pfui:toc -->
         <div class="nav__section">Foundations</div>
         <a class="nav__item" href="#color">Color</a>
         <a class="nav__item" href="#type">Typography</a>
         <a class="nav__item" href="#space">Space, shape, depth</a>
+        <a class="nav__item" href="#motion">Motion</a>
         <div class="nav__section">Components</div>
         <a class="nav__item" href="#buttons">Buttons</a>
         <a class="nav__item" href="#forms">Form controls</a>
@@ -152,6 +161,7 @@
     </nav>
 
     <main class="doc-main" id="main">
+      <!-- pfui:language -->
       <section class="doc-section" id="color" aria-labelledby="color-title">
         <div class="doc-section__head">
           <h1 id="color-title">Color</h1>
@@ -301,23 +311,23 @@
         <div class="grid" style="--grid-min: 18rem; --grid-gap: var(--space-6)">
           <div class="panel doc-specimen">
             <div class="doc-scale" aria-label="Spacing scale">
-              <div class="doc-scale__row"><span>space-1</span><span>4px</span><span class="doc-scale__bar" style="width: 4px"></span></div>
-              <div class="doc-scale__row"><span>space-2</span><span>8px</span><span class="doc-scale__bar" style="width: 8px"></span></div>
-              <div class="doc-scale__row"><span>space-3</span><span>12px</span><span class="doc-scale__bar" style="width: 12px"></span></div>
-              <div class="doc-scale__row"><span>space-4</span><span>16px</span><span class="doc-scale__bar" style="width: 16px"></span></div>
-              <div class="doc-scale__row"><span>space-6</span><span>24px</span><span class="doc-scale__bar" style="width: 24px"></span></div>
-              <div class="doc-scale__row"><span>space-8</span><span>32px</span><span class="doc-scale__bar" style="width: 32px"></span></div>
-              <div class="doc-scale__row"><span>space-12</span><span>48px</span><span class="doc-scale__bar" style="width: 48px"></span></div>
-              <div class="doc-scale__row"><span>space-16</span><span>64px</span><span class="doc-scale__bar" style="width: 64px"></span></div>
-              <div class="doc-scale__row"><span>space-24</span><span>96px</span><span class="doc-scale__bar" style="width: 96px"></span></div>
+              <div class="doc-scale__row"><span>space-1</span><output data-token="--space-1"></output><span class="doc-scale__bar" style="width: 4px"></span></div>
+              <div class="doc-scale__row"><span>space-2</span><output data-token="--space-2"></output><span class="doc-scale__bar" style="width: 8px"></span></div>
+              <div class="doc-scale__row"><span>space-3</span><output data-token="--space-3"></output><span class="doc-scale__bar" style="width: 12px"></span></div>
+              <div class="doc-scale__row"><span>space-4</span><output data-token="--space-4"></output><span class="doc-scale__bar" style="width: 16px"></span></div>
+              <div class="doc-scale__row"><span>space-6</span><output data-token="--space-6"></output><span class="doc-scale__bar" style="width: 24px"></span></div>
+              <div class="doc-scale__row"><span>space-8</span><output data-token="--space-8"></output><span class="doc-scale__bar" style="width: 32px"></span></div>
+              <div class="doc-scale__row"><span>space-12</span><output data-token="--space-12"></output><span class="doc-scale__bar" style="width: 48px"></span></div>
+              <div class="doc-scale__row"><span>space-16</span><output data-token="--space-16"></output><span class="doc-scale__bar" style="width: 64px"></span></div>
+              <div class="doc-scale__row"><span>space-24</span><output data-token="--space-24"></output><span class="doc-scale__bar" style="width: 96px"></span></div>
             </div>
           </div>
           <div class="panel doc-specimen">
             <div class="doc-tiles" style="--grid-min: 6rem">
-              <div class="doc-tile" style="border-radius: var(--radius-sm)">radius-sm 4</div>
-              <div class="doc-tile" style="border-radius: var(--radius-md)">radius-md 8</div>
-              <div class="doc-tile" style="border-radius: var(--radius-lg)">radius-lg 12</div>
-              <div class="doc-tile" style="border-radius: var(--radius-xl)">radius-xl 16</div>
+              <div class="doc-tile" style="border-radius: var(--radius-sm)">radius-sm&nbsp;<output data-token="--radius-sm"></output></div>
+              <div class="doc-tile" style="border-radius: var(--radius-md)">radius-md&nbsp;<output data-token="--radius-md"></output></div>
+              <div class="doc-tile" style="border-radius: var(--radius-lg)">radius-lg&nbsp;<output data-token="--radius-lg"></output></div>
+              <div class="doc-tile" style="border-radius: var(--radius-xl)">radius-xl&nbsp;<output data-token="--radius-xl"></output></div>
             </div>
           </div>
         </div>
@@ -326,6 +336,29 @@
           <div class="doc-tile doc-elev" style="box-shadow: var(--shadow-sm)">shadow-sm</div>
           <div class="doc-tile doc-elev" style="box-shadow: var(--shadow-md)">shadow-md</div>
           <div class="doc-tile doc-elev" style="box-shadow: var(--shadow-lg)">shadow-lg</div>
+        </div>
+      </section>
+
+      <section class="doc-section" id="motion" aria-labelledby="motion-title">
+        <div class="doc-section__head">
+          <h1 id="motion-title">Motion</h1>
+          <p>Five durations and four curves. Entering and leaving use the out curve, movement on screen uses in-out, colour uses standard, sheets use their own; nothing eases in. Reduced motion keeps the fade and drops the travel.</p>
+        </div>
+        <div class="panel doc-specimen doc-motion" data-motion-demo>
+          <div class="doc-motion__head">
+            <h2 class="doc-sub">Durations, on the out curve</h2>
+            <button type="button" class="btn" data-replay>Play</button>
+          </div>
+          <div class="doc-motion__row"><span>duration-instant</span><output data-token="--duration-instant"></output><span class="doc-motion__track"><i style="--d: var(--duration-instant)"></i></span></div>
+          <div class="doc-motion__row"><span>duration-fast</span><output data-token="--duration-fast"></output><span class="doc-motion__track"><i style="--d: var(--duration-fast)"></i></span></div>
+          <div class="doc-motion__row"><span>duration-base</span><output data-token="--duration-base"></output><span class="doc-motion__track"><i style="--d: var(--duration-base)"></i></span></div>
+          <div class="doc-motion__row"><span>duration-slow</span><output data-token="--duration-slow"></output><span class="doc-motion__track"><i style="--d: var(--duration-slow)"></i></span></div>
+          <div class="doc-motion__row"><span>duration-sheet</span><output data-token="--duration-sheet"></output><span class="doc-motion__track"><i style="--d: var(--duration-sheet)"></i></span></div>
+          <h2 class="doc-sub">Curves, at the sheet duration</h2>
+          <div class="doc-motion__row"><span>easing-out</span><output data-token="--easing-out"></output><span class="doc-motion__track"><i style="--d: var(--duration-sheet); --e: var(--easing-out)"></i></span></div>
+          <div class="doc-motion__row"><span>easing-in-out</span><output data-token="--easing-in-out"></output><span class="doc-motion__track"><i style="--d: var(--duration-sheet); --e: var(--easing-in-out)"></i></span></div>
+          <div class="doc-motion__row"><span>easing-standard</span><output data-token="--easing-standard"></output><span class="doc-motion__track"><i style="--d: var(--duration-sheet); --e: var(--easing-standard)"></i></span></div>
+          <div class="doc-motion__row"><span>easing-sheet</span><output data-token="--easing-sheet"></output><span class="doc-motion__track"><i style="--d: var(--duration-sheet); --e: var(--easing-sheet)"></i></span></div>
         </div>
       </section>
 
@@ -600,6 +633,7 @@
         </div>
       </section>
 
+      <!-- pfui:patterns -->
       <section class="doc-section" id="composition" aria-labelledby="composition-title">
         <div class="doc-section__head">
           <h1 id="composition-title">Composition</h1>
@@ -682,15 +716,27 @@
           out.textContent = ratio.toFixed(2) + ":1 " + (ratio >= 7 ? "AAA" : ratio >= 4.5 ? "AA" : "low");
         });
       }
+      function updateTokens() {
+        document.querySelectorAll("[data-token]").forEach(function read(output) {
+          output.textContent = getComputedStyle(output).getPropertyValue(output.dataset.token).trim();
+        });
+      }
       function syncControls(detail) {
         var values = { theme: detail.theme || "system", density: detail.density || "default", platform: detail.platform || "web" };
         document.querySelectorAll("[data-setting]").forEach(function mark(button) {
           button.setAttribute("aria-pressed", String(values[button.dataset.setting] === button.dataset.value));
         });
         requestAnimationFrame(updateContrast);
+        requestAnimationFrame(updateTokens);
       }
       document.addEventListener("pfui:params", function onParams(event) { syncControls(event.detail); });
       document.addEventListener("click", function onClick(event) {
+        var replay = event.target.closest("[data-replay]");
+        if (replay) {
+          var played = replay.closest("[data-motion-demo]").classList.toggle("is-played");
+          replay.textContent = played ? "Reset" : "Play";
+          return;
+        }
         var button = event.target.closest("[data-setting]");
         if (!button) return;
         var next = {};

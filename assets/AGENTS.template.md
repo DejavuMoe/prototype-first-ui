@@ -25,8 +25,8 @@ Replace every placeholder with the repository's real commands:
 
 ## Prototype-first gate
 
-This gate applies to production UI changes. Standalone design systems, slides,
-documents, diagrams and charts use their own artifact checks without fabricated
+This gate applies to production UI changes. Standalone design systems and
+prototypes with no production change use their own checks without fabricated
 product routes or UI approval commits.
 
 - Every user-visible layout, copy, navigation, interaction, workflow, component
@@ -71,7 +71,10 @@ product routes or UI approval commits.
   boundaries and focus indicators; visible focus; targets at least 24px (44pt
   iOS, 48dp Android); reduced motion honored.
 - Design every affected state (loading, empty, error, permission, offline, long
-  content), not only the happy path.
+  content), not only the happy path, and check it against worst-case data.
+- Controls respond on press. Nothing keyboard-triggered or used many times a day
+  animates; other motion names its purpose, uses the project's motion tokens,
+  eases out, stays interruptible and has a reduced-motion form.
 
 ## Before asking for review
 
@@ -83,5 +86,13 @@ product routes or UI approval commits.
 ## Exceptions
 
 The prototype gate is not required for backend-only work, internal refactors with
-no user-visible effect, tests/docs that do not change product experience, or a
-visual fix whose sole purpose is restoring an already approved design.
+no user-visible effect, or tests/docs that do not change product experience.
+
+Defect repairs may go straight to production: the interface failing a standard
+it was already meant to meet, with one correct answer (contrast, overflow, a
+missing focus ring or accessible name, target size, reduced motion, layout
+shift, or drift from the approved prototype). Keep the diff minimal, commit it
+separately, list it in the report and update the prototype when the two would
+otherwise disagree. Anything with more than one right answer, any change of
+wording, and anything a user would experience differently is a design change
+and goes through the prototype.

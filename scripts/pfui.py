@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """prototype-first-ui command line: one entry point for agents and people.
 
-  doctor    What this machine and project can do (browsers, exporters, stack).
+  doctor    What this machine and project can do (browsers, automation, stack).
   status    Design deliverables, review states and the next step for each.
-  init      Scaffold a design system, app, site, deck or document.
-  serve     Localhost preview plus a review harness (states x widths x themes).
+  init      Scaffold a design system, app prototype or site prototype.
+  serve     Localhost preview plus a review harness (states x variants x data
+            x widths x themes, slow and reduced motion).
   check     Run every applicable check under a path: review records, contracts,
             sources, content inventory, tokens (with contrast) and design lint.
   lint      Design lint (see design_lint.py --help).
@@ -44,11 +45,44 @@ import design_lint  # noqa: E402
 import design_tokens  # noqa: E402
 
 IGNORED_DIRS = {".git", "node_modules", "dist", "build", "coverage", "__pycache__", ".cache", ".venv", "venv", "target", ".next", ".nuxt"}
-KINDS = ("system", "app", "site", "deck", "doc")
-KIND_MEDIUM = {"system": "ui", "app": "ui", "site": "site", "deck": "deck", "doc": "doc"}
-KIND_ENTRY = {"system": "components.html", "app": "index.html", "site": "index.html", "deck": "index.html", "doc": "index.html"}
-PAGE_SIZES = {"A4": ("A4", "210mm", "297mm"), "Letter": ("letter", "8.5in", "11in")}
+KINDS = ("system", "app", "site")
+KIND_MEDIUM = {"system": "ui", "app": "ui", "site": "site"}
+KIND_ENTRY = {"system": "components.html", "app": "index.html", "site": "index.html"}
 SHARED_STYLES = ("tokens.css", "base.css", "params.js")
+SPEC_PAGE = "system.html"
+SPEC_TOC = """<div class="nav__section">This product</div>
+        <a class="nav__item" href="#language">Language</a>
+        <a class="nav__item" href="#patterns">Product patterns</a>"""
+SPEC_LANGUAGE = """<section class="doc-section" id="language" aria-labelledby="language-title">
+        <div class="doc-section__head">
+          <h1 id="language-title">Language</h1>
+          <p>{{language.direction}}</p>
+        </div>
+        <ul class="doc-rules">
+          <li>{{language.rule-1}}</li>
+          <li>{{language.rule-2}}</li>
+          <li>{{language.rule-3}}</li>
+        </ul>
+      </section>"""
+SPEC_PATTERNS = """<section class="doc-section" id="patterns" aria-labelledby="patterns-title">
+        <div class="doc-section__head">
+          <h1 id="patterns-title">Product patterns</h1>
+          <p>{{patterns.scope}}</p>
+        </div>
+        <!-- Show each component the screens add, in every state it has, built from
+             the classes and stylesheet the screens use. Remove this section when
+             the screens add none. -->
+      </section>"""
+
+
+def spec_page(gallery: str, stylesheet: str) -> str:
+    """The system gallery re-pointed at a deliverable's own copy of the styles."""
+    page = gallery.replace('href="tokens.css"', 'href="styles/tokens.css"')
+    page = page.replace('href="base.css">', 'href="styles/base.css">' + chr(10) + '  <link rel="stylesheet" href="%s">' % stylesheet)
+    page = page.replace('src="params.js"', 'src="styles/params.js"')
+    page = page.replace("<!-- pfui:toc -->", SPEC_TOC)
+    page = page.replace("<!-- pfui:language -->", SPEC_LANGUAGE)
+    return page.replace("<!-- pfui:patterns -->", SPEC_PATTERNS)
 PASSTHROUGH = {"lint": "design_lint", "tokens": "design_tokens", "content": "content_audit", "gate": "validate_workflow"}
 
 
@@ -134,10 +168,9 @@ BROWSER_PATHS = (
 )
 TOOLS = {
     "render-and-automation": ("playwright", "adb", "emulator", "xcrun", "xcodebuild", "flutter"),
-    "exporters": ("soffice", "libreoffice", "pandoc", "typst", "magick", "inkscape", "rsvg-convert", "wkhtmltopdf"),
     "toolchains": ("swift", "dotnet", "cargo", "java", "gradle", "pnpm", "npm", "bun", "deno"),
 }
-PY_MODULES = {"playwright": "Playwright (Python)", "PIL": "Pillow", "pptx": "python-pptx", "docx": "python-docx", "reportlab": "ReportLab", "matplotlib": "Matplotlib", "openpyxl": "openpyxl"}
+PY_MODULES = {"playwright": "Playwright (Python)", "PIL": "Pillow"}
 JS_PACKAGES = {
     "react": "React", "next": "Next.js", "vue": "Vue", "nuxt": "Nuxt", "svelte": "Svelte", "@sveltejs/kit": "SvelteKit",
     "solid-js": "Solid", "@angular/core": "Angular", "astro": "Astro", "vite": "Vite", "tailwindcss": "Tailwind CSS",
@@ -145,7 +178,8 @@ JS_PACKAGES = {
     "element-plus": "Element Plus", "electron": "Electron", "@tauri-apps/api": "Tauri", "react-native": "React Native",
     "expo": "Expo", "@playwright/test": "Playwright", "playwright": "Playwright", "puppeteer": "Puppeteer",
     "style-dictionary": "Style Dictionary", "@terrazzo/cli": "Terrazzo", "recharts": "Recharts", "d3": "D3",
-    "echarts": "ECharts", "chart.js": "Chart.js", "@vitejs/plugin-react": "Vite React", "pptxgenjs": "PptxGenJS",
+    "echarts": "ECharts", "chart.js": "Chart.js", "@vitejs/plugin-react": "Vite React", "motion": "Motion", "framer-motion": "Framer Motion", "gsap": "GSAP",
+    "@base-ui-components/react": "Base UI", "@base-ui/react": "Base UI", "vaul": "Vaul", "sonner": "Sonner", "react-native-reanimated": "Reanimated",
 }
 JS_PREFIXES = {"@radix-ui/": "Radix UI", "@storybook/": "Storybook", "@headlessui/": "Headless UI", "@ark-ui/": "Ark UI"}
 
@@ -245,7 +279,6 @@ def doctor_report(root: Path) -> Dict[str, object]:
     modules = {label: importlib.util.find_spec(module) is not None for module, label in PY_MODULES.items()}
     automation = bool(modules.get("Playwright (Python)") or tools["render-and-automation"].get("playwright") or tools["render-and-automation"].get("adb") or tools["render-and-automation"].get("xcrun"))
     project = detect_project(root)
-    exporters = [name for name, present in tools["exporters"].items() if present] + [label for label in ("python-pptx", "python-docx", "ReportLab", "Pillow") if modules.get(label)]
     return {
         "schemaVersion": 1,
         "skill": {"version": skill_version(), "path": str(SKILL_ROOT)},
@@ -262,7 +295,6 @@ def doctor_report(root: Path) -> Dict[str, object]:
         "browsers": browsers,
         "tools": tools,
         "pythonModules": modules,
-        "exporters": exporters,
         "project": project,
         "notes": [
             "Your agent may have its own browser or preview tool; that also satisfies rendered review.",
@@ -288,7 +320,6 @@ def print_doctor(report: Dict[str, object]) -> None:
     print("Tools: %s" % (", ".join(present) if present else "none of the optional tools"))
     modules = [label for label, ok in report["pythonModules"].items() if ok]  # type: ignore[union-attr]
     print("Python modules: %s" % (", ".join(modules) if modules else "standard library only"))
-    print("Export paths: %s" % (", ".join(report["exporters"]) if report["exporters"] else "HTML/CSS/SVG source and browser print-to-PDF only"))  # type: ignore[arg-type]
     project = report["project"]
     print("Project stack: %s" % (", ".join(project["stack"]) or "no framework detected"))  # type: ignore[index]
     print("Platforms: %s" % (", ".join(project["platforms"]) or "unknown"))  # type: ignore[index]
@@ -357,6 +388,11 @@ def status_report(root: Path) -> Dict[str, object]:
             "surfaces": surfaces,
             "records": sorted(name for name in ("design-review.json", "ui-contract.json", "content-inventory.json", "design-sources.json", "pfui.json", "tokens.json") if (project / name).exists()),
         }
+        stops = stop_report(project)
+        if stops is not None:
+            entry["stop"] = stops["stop"]
+            entry["stopNext"] = stops["next"]
+            entry["stopErrors"] = stops["errors"]
         entry.update(git_info(project))
         entries.append(entry)
     return {"schemaVersion": 1, "root": str(root.resolve()), "projects": entries}
@@ -370,6 +406,10 @@ def print_status(report: Dict[str, object]) -> None:
     for entry in projects:  # type: ignore[union-attr]
         detail = ", ".join(str(item) for item in (entry.get("kind"), entry.get("platform")) if item)
         print("%s%s" % (entry["path"], " (%s)" % detail if detail else ""))
+        if entry.get("stop"):
+            print("  stop: %-12s -> %s" % (entry["stop"], entry["stopNext"]))
+            for message in entry.get("stopErrors") or []:
+                print("  ran ahead: %s" % message)
         for asset in entry["assets"]:
             print("  %-18s %s" % (asset["status"], asset["path"]))
             print("  %-18s -> %s" % ("", asset["next"]))
@@ -419,7 +459,6 @@ def cmd_init(args: argparse.Namespace) -> int:
         existing = [path.name for path in dest.iterdir()][:8]
         print("ERROR: %s already contains files (%s). Choose another --dest or pass --force to add missing files only." % (dest, ", ".join(existing)), file=sys.stderr)
         return 1
-    page = PAGE_SIZES[args.page]
     values = {
         "NAME": name,
         "PROJECT_NAME": name,
@@ -427,9 +466,6 @@ def cmd_init(args: argparse.Namespace) -> int:
         "LANG": args.lang,
         "PLATFORM": args.platform,
         "PLATFORM_ATTR": "" if args.platform == "web" else ' data-platform="%s"' % args.platform,
-        "PAGE_SIZE": page[0],
-        "PAGE_WIDTH": page[1],
-        "PAGE_HEIGHT": page[2],
         "DATE": dt.date.today().isoformat(),
     }
     written: List[str] = []
@@ -460,6 +496,11 @@ def cmd_init(args: argparse.Namespace) -> int:
                 print("ERROR: design system file missing: %s" % source, file=sys.stderr)
                 return 1
             place(source, dest / "styles" / filename, templated=False)
+        gallery = origin / "components.html"
+        if gallery.is_file() and not (dest / SPEC_PAGE).exists():
+            stylesheet = "app.css" if kind == "app" else "site.css"
+            design_tokens.write_text_lf(dest / SPEC_PAGE, spec_page(render(gallery.read_text(encoding="utf-8"), values), stylesheet))
+            written.append((dest / SPEC_PAGE).as_posix())
     else:
         foundations = SKILL_ROOT / "assets" / "foundations.template.md"
         place(foundations, dest / "foundations.md")
@@ -476,11 +517,16 @@ def cmd_init(args: argparse.Namespace) -> int:
             if origin.resolve() == (STARTER / "system").resolve():
                 origin_label = "prototype-first-ui starter %s" % skill_version()
         config["system"] = {"source": origin_label, "copiedOn": values["DATE"], "files": ["styles/%s" % name for name in SHARED_STYLES]}
+        if not args.change:
+            config["stops"] = {"brief": None, "direction": None}
     if not (dest / "pfui.json").exists():
         write_json(dest / "pfui.json", config)
         written.append((dest / "pfui.json").as_posix())
     if not (dest / "design-review.json").exists():
-        write_json(dest / "design-review.json", {"schemaVersion": 1, "assets": [{"path": entry, "status": "draft", "approvalEvidence": None}]})
+        review_assets = [{"path": entry, "status": "draft", "approvalEvidence": None}]
+        if (dest / SPEC_PAGE).is_file():
+            review_assets.append({"path": SPEC_PAGE, "status": "draft", "approvalEvidence": None})
+        write_json(dest / "design-review.json", {"schemaVersion": 1, "assets": review_assets})
         written.append((dest / "design-review.json").as_posix())
     if args.product and kind in {"app", "site"} and not (dest / "ui-contract.json").exists():
         profile = args.profile or ("operational-strict" if kind == "app" else "marketing-approved")
@@ -509,6 +555,8 @@ def cmd_init(args: argparse.Namespace) -> int:
         print("\nNext: re-brand tokens.json, then `pfui.py tokens build %s --out %s` and open %s." % ((dest / "tokens.json").as_posix(), dest.as_posix(), (dest / "components.html").as_posix()))
     else:
         print("\nStyles copied from: %s" % (origin.as_posix() if origin else "-"))
+        if (dest / SPEC_PAGE).is_file():
+            print("Spec page: %s shows the language and components these screens are built from; keep it true as they change." % (dest / SPEC_PAGE).as_posix())
         print("Next: replace every {{slot}} with evidenced or approved content, design the ready state,")
         print("      preview with `pfui.py serve %s`, then run `pfui.py check %s`." % (dest.as_posix(), dest.as_posix()))
     return 0
@@ -519,7 +567,8 @@ def cmd_init(args: argparse.Namespace) -> int:
 # --------------------------------------------------------------------------
 
 STATE_VIEW = re.compile(r"data-state-view\s*=\s*[\"']([a-z0-9][a-z0-9-]{0,39})[\"']")
-SLIDE = re.compile(r"<section\b[^>]*\bclass\s*=\s*[\"'][^\"']*\bslide\b", re.IGNORECASE)
+VARIANT_VIEW = re.compile(r"data-variant-view\s*=\s*[\"']([a-z0-9][a-z0-9-]{0,39})[\"']")
+FIXTURE_SETS = re.compile(r"<html\b[^>]*\bdata-fixtures\s*=\s*[\"']([a-z0-9 -]{1,200})[\"']", re.IGNORECASE)
 
 
 def build_manifest(root: Path) -> Dict[str, object]:
@@ -541,14 +590,23 @@ def build_manifest(root: Path) -> Dict[str, object]:
         for state in STATE_VIEW.findall(text):
             if state not in states:
                 states.append(state)
-        slides = len(SLIDE.findall(text))
+        variants: List[str] = []
+        for variant in VARIANT_VIEW.findall(text):
+            if variant not in variants:
+                variants.append(variant)
+        declared = FIXTURE_SETS.search(text)
+        fixtures: List[str] = []
+        for name in (declared.group(1).split() if declared else []):
+            if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", name) and name not in fixtures:
+                fixtures.append(name)
         pages.append({
             "path": relative,
-            "kind": "deck" if slides else "page",
-            "slides": slides,
+            "kind": "page",
             "states": states or contract_states.get(relative, []),
+            "variants": variants,
+            "fixtures": fixtures,
         })
-    pages.sort(key=lambda page: (page["path"] not in {"index.html", "components.html"}, page["path"]))
+    pages.sort(key=lambda page: (page["path"] not in {"index.html", "components.html", SPEC_PAGE}, page["path"]))
     return {"schemaVersion": 1, "root": str(root.resolve()), "pages": pages}
 
 
@@ -631,9 +689,13 @@ def cmd_serve(args: argparse.Namespace) -> int:
     print("  Preview: http://127.0.0.1:%d/" % port)
     print("  Review:  http://127.0.0.1:%d/__pfui/review.html" % port)
     for page in manifest["pages"][:12]:  # type: ignore[index]
-        detail = ("%d slides" % page["slides"]) if page["kind"] == "deck" else (", ".join(page["states"]) or "no state views")
+        detail = ", ".join(page["states"]) or "no state views"
+        if page["variants"]:
+            detail += " | variants: %s" % ", ".join(page["variants"])
+        if page["fixtures"]:
+            detail += " | data: %s" % ", ".join(page["fixtures"])
         print("  %-28s %s" % (page["path"], detail))
-    print("State URLs: <page>?state=<id>&theme=dark&platform=ios. Stop with Ctrl+C.", flush=True)
+    print("Review URLs: <page>?state=<id>&variant=<id>&data=worst&theme=dark&platform=ios&motion=slow. Stop with Ctrl+C.", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -746,6 +808,10 @@ def run_check(root: Path, final: bool, strict: bool, platform: Optional[str], me
             result.add("content", label(path), errors, warnings)
         else:
             result.add("content", label(path), [], errors + warnings, ["Drafting: inventory gaps are warnings; `check --final` makes them errors."] if errors else [])
+    for path in by_name.get("pfui.json", []):
+        stops = stop_report(path.parent)
+        if stops is not None:
+            result.add("stops", label(path.parent), stops["errors"], [], ["at stop: %s. %s" % (stops["stop"], stops["next"])])  # type: ignore[arg-type]
     token_files = [path for path in files if (path.name == "tokens.json" or path.name.endswith(".tokens.json")) and "styles" not in path.parts]
     for path in token_files:
         report = design_tokens.check_tokens(path)
@@ -804,8 +870,9 @@ def run_check(root: Path, final: bool, strict: bool, platform: Optional[str], me
         "notVerified": [
             "Rendered appearance, hierarchy, clipping and responsive behavior (inspect in a browser).",
             "Interaction, keyboard order and screen-reader output (exercise the flow).",
+            "Motion feel, interruption and gestures (play it slowed down; gestures on a real device).",
+            "Behavior under worst-case data (flip the data sets in the review harness).",
             "Truth, necessity and approval of copy (content contract review).",
-            "Export fidelity of PDF/PPTX/images (inspect the exported files).",
         ],
     }
 
@@ -834,6 +901,260 @@ def print_check(report: Dict[str, object]) -> None:
     print("Not verified by static checks:")
     for item in report["notVerified"]:  # type: ignore[union-attr]
         print("  - %s" % item)
+
+
+# --------------------------------------------------------------------------
+# stops: brief, direction, language, screens
+# --------------------------------------------------------------------------
+
+STOP_ORDER = ("brief", "directions", "language", "screens", "approved")
+STOP_NEXT = {
+    "brief": "Propose the brief and wait for the user to confirm it; then record their words in pfui.json stops.brief.",
+    "directions": "Show two or three directions on the key screen (ready state only) and wait for the choice; then remove the others and record it in pfui.json stops.direction.",
+    "language": "Build the spec page and finish the key screen, then wait for approval of system.html in design-review.json.",
+    "screens": "Build the remaining screens from the spec page, then wait for approval of the prototype.",
+    "approved": "All four stops passed. Product UI: commit design-only, then the implementation gate.",
+}
+VARIANT_NAME = re.compile(r'data-variant-view\s*=\s*["\']([^"\']+)["\']')
+SCREEN_NAME = re.compile(r'data-screen-id\s*=\s*["\']([^"\'{}]+)["\']')
+
+
+def stop_report(project: Path) -> Optional[Dict[str, object]]:
+    """Where a new product or redesign stands among its four stops, and what ran ahead of one."""
+    config = load_json(project / "pfui.json")
+    if not isinstance(config, dict) or not isinstance(config.get("stops"), dict):
+        return None
+    stops = config["stops"]
+    brief = isinstance(stops.get("brief"), str) and bool(stops["brief"].strip())
+    direction = isinstance(stops.get("direction"), str) and bool(stops["direction"].strip())
+    statuses: Dict[str, str] = {}
+    review = load_json(project / "design-review.json")
+    if isinstance(review, dict) and isinstance(review.get("assets"), list):
+        for asset in review["assets"]:
+            if isinstance(asset, dict):
+                statuses[str(asset.get("path"))] = str(asset.get("status"))
+    language = statuses.get(SPEC_PAGE)
+    entries = [status for path, status in statuses.items() if path != SPEC_PAGE]
+    variants: Set[str] = set()
+    screens: Set[str] = set()
+    for path in walk_files(project, max_depth=4):
+        if path.name == SPEC_PAGE or path.suffix.lower() not in {".html", ".htm", ".js", ".jsx", ".ts", ".tsx", ".vue", ".svelte"} or "styles" in path.parts:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        variants.update(VARIANT_NAME.findall(text))
+        screens.update(SCREEN_NAME.findall(text))
+    entry_approved = any(status == "approved" for status in entries)
+    if not brief:
+        stop = "brief"
+    elif not direction:
+        stop = "directions"
+    elif language != "approved":
+        stop = "language"
+    elif not entry_approved:
+        stop = "screens"
+    else:
+        stop = "approved"
+    errors: List[str] = []
+    if not brief and len(variants) >= 2:
+        errors.append("directions were built before the brief was confirmed; record the user's confirmation in pfui.json stops.brief or go back to it")
+    if not direction and (language in {"needs-review", "approved"} or len(screens) > 1 or entry_approved):
+        errors.append("work moved past the choice of direction, but pfui.json stops.direction does not record what the user chose")
+    if direction and len(variants) >= 2:
+        errors.append("a direction is recorded as chosen but %d variant views remain (%s); remove the rejected ones" % (len(variants), ", ".join(sorted(variants))))
+    if language is not None and language != "approved":
+        if len(screens) > 1:
+            errors.append("%d screens exist (%s) but the language is not approved; approve %s with one key screen first" % (len(screens), ", ".join(sorted(screens)), SPEC_PAGE))
+        if entry_approved:
+            errors.append("the prototype is approved but its language (%s) is %s; the language is approved first" % (SPEC_PAGE, language))
+    return {"stop": stop, "next": STOP_NEXT[stop], "errors": errors, "variants": sorted(variants), "screens": sorted(screens)}
+
+
+# --------------------------------------------------------------------------
+# compare: prototype and production screenshots as pairs
+# --------------------------------------------------------------------------
+
+PNG_CHANNELS = {0: 1, 2: 3, 4: 2, 6: 4}
+
+
+def read_png(path: Path) -> Optional[Tuple[int, int, int, bytearray]]:
+    """Width, height, channels and unfiltered rows of an 8-bit non-interlaced PNG; None for anything else."""
+    import struct
+    import zlib
+
+    data = path.read_bytes()
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    position = 8
+    header = None
+    compressed = bytearray()
+    while position + 8 <= len(data):
+        length, kind = struct.unpack(">I4s", data[position:position + 8])
+        body = data[position + 8:position + 8 + length]
+        position += 12 + length
+        if kind == b"IHDR":
+            header = struct.unpack(">IIBBBBB", body)
+        elif kind == b"IDAT":
+            compressed.extend(body)
+        elif kind == b"IEND":
+            break
+    if header is None:
+        return None
+    width, height, depth, colour, _compression, _filter, interlace = header
+    if depth != 8 or colour not in PNG_CHANNELS or interlace != 0:
+        return None
+    channels = PNG_CHANNELS[colour]
+    stride = width * channels
+    try:
+        raw = zlib.decompress(bytes(compressed))
+    except zlib.error:
+        return None
+    if len(raw) < height * (stride + 1):
+        return None
+    out = bytearray(height * stride)
+    previous = bytearray(stride)
+    for row in range(height):
+        start = row * (stride + 1)
+        kind = raw[start]
+        line = bytearray(raw[start + 1:start + 1 + stride])
+        if kind == 1:
+            for i in range(channels, stride):
+                line[i] = (line[i] + line[i - channels]) & 255
+        elif kind == 2:
+            for i in range(stride):
+                line[i] = (line[i] + previous[i]) & 255
+        elif kind == 3:
+            for i in range(stride):
+                left = line[i - channels] if i >= channels else 0
+                line[i] = (line[i] + ((left + previous[i]) >> 1)) & 255
+        elif kind == 4:
+            for i in range(stride):
+                left = line[i - channels] if i >= channels else 0
+                up = previous[i]
+                corner = previous[i - channels] if i >= channels else 0
+                estimate = left + up - corner
+                dl, du, dc = abs(estimate - left), abs(estimate - up), abs(estimate - corner)
+                line[i] = (line[i] + (left if dl <= du and dl <= dc else (up if du <= dc else corner))) & 255
+        elif kind != 0:
+            return None
+        out[row * stride:(row + 1) * stride] = line
+        previous = line
+    return width, height, channels, out
+
+
+def pixel_difference(first: Path, second: Path, tolerance: int) -> Dict[str, object]:
+    """Share of pixels whose colour differs by more than the tolerance, over the area both images cover."""
+    a, b = read_png(first), read_png(second)
+    if a is None or b is None:
+        return {"measured": False, "reason": "not an 8-bit non-interlaced PNG"}
+    result: Dict[str, object] = {"prototypeSize": [a[0], a[1]], "productionSize": [b[0], b[1]]}
+    if a[0] != b[0]:
+        result.update({"measured": False, "reason": "widths differ (%d and %d); capture both at the same viewport" % (a[0], b[0])})
+        return result
+    width, rows = a[0], min(a[1], b[1])
+    colour = min(a[2], b[2], 3) if a[2] >= 3 and b[2] >= 3 else 1
+    different = 0
+    first_row: Optional[int] = None
+    last_row: Optional[int] = None
+    for row in range(rows):
+        line_a = a[3][row * width * a[2]:(row + 1) * width * a[2]]
+        line_b = b[3][row * width * b[2]:(row + 1) * width * b[2]]
+        if a[2] == b[2] and line_a == line_b:
+            continue
+        count = 0
+        for x in range(width):
+            pa, pb = x * a[2], x * b[2]
+            for channel in range(colour):
+                if abs(line_a[pa + channel] - line_b[pb + channel]) > tolerance:
+                    count += 1
+                    break
+        if count:
+            different += count
+            first_row = row if first_row is None else first_row
+            last_row = row
+    result.update({
+        "measured": True,
+        "differentPixels": different,
+        "comparedPixels": width * rows,
+        "share": round(100.0 * different / (width * rows), 3) if width and rows else 0.0,
+        "rows": [first_row, last_row] if first_row is not None else None,
+        "heightDifference": a[1] - b[1],
+    })
+    return result
+
+
+def cmd_compare(args: argparse.Namespace) -> int:
+    import html
+
+    prototype, production = Path(args.prototype), Path(args.production)
+    for folder in (prototype, production):
+        if not folder.is_dir():
+            print("ERROR: not a folder: %s" % folder, file=sys.stderr)
+            return 2
+    left = {path.name: path for path in sorted(prototype.glob("*.png"))}
+    right = {path.name: path for path in sorted(production.glob("*.png"))}
+    pairs = []
+    for name in sorted(set(left) & set(right)):
+        entry: Dict[str, object] = {"name": name, "prototype": left[name].as_posix(), "production": right[name].as_posix()}
+        entry.update({"measured": False, "reason": "skipped (--no-pixels)"} if args.no_pixels else pixel_difference(left[name], right[name], args.tolerance))
+        pairs.append(entry)
+    report = {
+        "schemaVersion": 1,
+        "tolerance": args.tolerance,
+        "pairs": pairs,
+        "onlyPrototype": sorted(set(left) - set(right)),
+        "onlyProduction": sorted(set(right) - set(left)),
+    }
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    def source(path: str) -> str:
+        try:
+            return Path(os.path.relpath(path, out.parent)).as_posix()
+        except ValueError:
+            return Path(path).resolve().as_uri()
+
+    rows = []
+    for entry in pairs:
+        if entry.get("measured"):
+            where = entry.get("rows")
+            measure = "%s%% of pixels differ" % entry["share"] + (" (rows %d-%d)" % (where[0], where[1]) if where else "")  # type: ignore[index]
+            if entry.get("heightDifference"):
+                measure += "; heights differ by %dpx" % abs(int(entry["heightDifference"]))  # type: ignore[arg-type]
+        else:
+            measure = "not measured: %s" % entry.get("reason")
+        rows.append(
+            "<section><h2>%s</h2><p>%s</p><div class=\"pair\"><figure><figcaption>Prototype</figcaption><img src=\"%s\" alt=\"Prototype: %s\"></figure>"
+            "<figure><figcaption>Production</figcaption><img src=\"%s\" alt=\"Production: %s\"></figure></div></section>"
+            % (html.escape(str(entry["name"])), html.escape(measure), html.escape(source(str(entry["prototype"]))), html.escape(str(entry["name"])), html.escape(source(str(entry["production"]))), html.escape(str(entry["name"])))
+        )
+    missing = "".join("<li>%s: only in the prototype folder</li>" % html.escape(name) for name in report["onlyPrototype"]) + "".join("<li>%s: only in the production folder</li>" % html.escape(name) for name in report["onlyProduction"])  # type: ignore[union-attr]
+    page = (
+        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+        "<title>Prototype and production, side by side</title>\n<style>\n"
+        "body{margin:0;padding:1.5rem;font:0.875rem/1.5 system-ui,sans-serif;color:#16181d;background:#f4f5f7}\n"
+        "h1{font-size:1.25rem;margin:0 0 0.25rem}h2{font-size:1rem;margin:0}section{margin-top:2rem}p{margin:0.25rem 0 0.75rem;color:#4a5060}\n"
+        ".pair{display:grid;grid-template-columns:1fr 1fr;gap:1rem;align-items:start}figure{margin:0}figcaption{margin-bottom:0.25rem;font-weight:600}\n"
+        "img{display:block;max-width:100%%;height:auto;border:1px solid #c9ced8;background:#fff}\n</style>\n</head>\n<body>\n<main>\n"
+        "<h1>Prototype and production, side by side</h1>\n<p>%d pair(s). A pixel counts as different when a colour channel is off by more than %d of 255. "
+        "The number says how much differs, not whether it matters: read each pair and list the differences in wording, token values and component states.</p>\n%s\n%s\n</main>\n</body>\n</html>\n"
+        % (len(pairs), args.tolerance, "<ul>%s</ul>" % missing if missing else "", "\n".join(rows))
+    )
+    design_tokens.write_text_lf(out, page)
+    report["out"] = out.as_posix()
+    if args.json:
+        print(json.dumps(report, ensure_ascii=True, indent=2))
+    else:
+        for entry in pairs:
+            print("%-40s %s" % (entry["name"], ("%s%% differ" % entry["share"]) if entry.get("measured") else "not measured: %s" % entry.get("reason")))
+        for name in report["onlyPrototype"]:  # type: ignore[union-attr]
+            print("%-40s only in prototype" % name)
+        for name in report["onlyProduction"]:  # type: ignore[union-attr]
+            print("%-40s only in production" % name)
+        print("Wrote %s" % out.as_posix())
+    return 0 if pairs else 1
 
 
 def cmd_check(args: argparse.Namespace) -> int:
@@ -893,10 +1214,10 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument("--dest", help="Target folder (default designs/<slug>)")
     init.add_argument("--platform", choices=design_lint.PLATFORMS, default="web", help="Target platform: control sizes, touch targets, shell layout and lint thresholds")
     init.add_argument("--lang", default="en", help="BCP 47 language tag for <html lang>")
-    init.add_argument("--page", choices=sorted(PAGE_SIZES), default="A4", help="Paper size for doc")
     init.add_argument("--system", help="Design system folder to copy styles from (default designs/system, else the starter)")
     init.add_argument("--product", action="store_true", help="Also create ui-contract.json for the product UI gate")
     init.add_argument("--profile", choices=["operational-strict", "marketing-approved", "content-approved", "mixed-approved"], help="Content profile for --product (default: operational-strict for app, marketing-approved for site)")
+    init.add_argument("--change", action="store_true", help="A change to an aligned product: skip the brief, direction and language stops of a new product or redesign")
     init.add_argument("--force", action="store_true", help="Allow a non-empty folder; existing files are never overwritten")
     init.set_defaults(func=cmd_init)
 
@@ -905,6 +1226,15 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--port", type=int, default=8765)
     serve.add_argument("--verbose", action="store_true")
     serve.set_defaults(func=cmd_serve)
+
+    compare = sub.add_parser("compare", help="Pair prototype and production screenshots by file name and measure how much differs")
+    compare.add_argument("prototype", help="Folder of prototype screenshots (PNG)")
+    compare.add_argument("production", help="Folder of production screenshots with the same file names")
+    compare.add_argument("--out", default="compare.html", help="Side-by-side page to write (default compare.html)")
+    compare.add_argument("--tolerance", type=int, default=16, help="Per-channel difference, of 255, below which two pixels count as equal (default 16)")
+    compare.add_argument("--no-pixels", action="store_true", help="Only pair the files; skip the pixel measurement")
+    compare.add_argument("--json", action="store_true")
+    compare.set_defaults(func=cmd_compare)
 
     check = sub.add_parser("check", help="Run all applicable static checks")
     check.add_argument("path", nargs="?", help="Root to check (default designs/ or .)")

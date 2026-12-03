@@ -2,29 +2,80 @@
 
 [English](README.md)
 
-面向通用 AI Agent 的设计技能。它让 Agent 像资深产品设计师兼严谨的工程师一样工作：
-先定方向再动像素，基于项目内的设计系统构建，渲染并评审真实产出，
-未经审阅的设计不进入生产。覆盖 Web 应用、网站、数据看板、iOS / Android / 桌面应用、
-浏览器扩展、CLI/TUI、邮件、幻灯片、打印文档、图解和设计系统。
+面向通用 AI Agent 的技能，帮助产品做出好用、有品位的界面。它不是一套风格包，
+而是从少数第一性原理出发推导（注意力稀缺、频率决定一切、界面是对话、为真实内容设计、
+平台已经解决过、品味就是做出决定、只说验证过的），并在进入生产之前，
+先在渲染出来的原型上把结果证明给你看。
+
+它可以伴随产品的整个生命周期：
+
+| 你现在有的 | 技能做什么 |
+|---|---|
+| 只有想法，还没有界面 | 梳理成简报，探索真正不同的方向，把选定的方向做成原型 |
+| 已有界面，需要改进 | 评审渲染结果，直接修复缺陷，改动先做原型 |
+| 要彻底重构 | 审计现状，探索方向，按切片逐步替换 |
+| 有产品但没有原型 | 建立一份与线上一致的基线原型，此后每次改动都从原型开始 |
+| 一次变更，或两边出现偏差 | 先改原型、按原型实现；不一致时分类并对齐 |
+
+适用于任何产品界面：Web 应用、网站与落地页、数据看板、iOS / Android / 桌面应用、
+浏览器扩展、CLI/TUI。它明确不做幻灯片、文档、打印版式和邮件。
 
 一个 `SKILL.md` 按需求只加载少量相关参考文档。工具都是可选的、仅依赖标准库的 Python；
 任何能读写文件的 Agent 不用工具也能按技能执行。
 
+## 全过程
+
+```text
+想法 ─ 梳理 ─┐
+             ├─ 探索 ─ 原型 ─ 打磨 ─ 评审 ─ 批准 ─ 实现 ─ 验证
+产品 ─ 审计 ─ 对齐 ┘    │       │                            │
+                   在真实维度  状态 → 交互              变更：先改原型
+                   上分化的变体 → 动效 → 压力测试       同步：对齐偏差
+```
+
 ## Agent 能得到什么
 
-- **一个工作循环**：定位、分流、定方向、构建、渲染与评审、交付，
-  并用固定格式区分"已验证"和"未验证"。
-- **一套质量标准**：方向设定、层级、字体、色彩与对比度、状态、动效、无障碍、国际化、
-  "AI 默认风格"反模式清单，以及可打分的评审量表。
+- **七条第一性原理**：所有规则都由它们推导，遇到规则没覆盖的情况也能自己推理。
+- **新产品或推翻重做时停四次**：确认定题、从两三个真实方向里选一个、冻结设计语言
+  （一张实时规范页加一个做到位的界面）、再铺开其余界面。`pfui.py check` 会报出越过停顿的工作。
+- **用大白话评审**：预览链接、带状态表的变更说明，以及不懂设计也能回答的问题。
+  Agent 只报告能量化的结果，从不给界面好不好看打分，这个判断属于评审人。
+- **不留浏览器默认外观**：原生元素保留行为，外观全部按令牌绘制，
+  包括下拉框展开的列表、复选框和滚动条。
+- **界面模式**：干活（Operate）、说服（Persuade）、阅读（Read）、体验（Experience）
+  决定字体、密度、色彩、动效和新意怎么用。日常工具和落地页不按同一套规则评判。
+- **一个工作循环**：定位、分流、定方向、构建、打磨、渲染与评审、交付，
+  并用固定格式区分“已验证”和“未验证”。
+- **变体探索**：在真实维度上分化的命名方向，每个都完整可用；通过切换器逐个全尺寸审阅，
+  切换器本身从不给被审阅的界面加动画。
+- **动效**：先过一道门槛，决定它到底该不该动（频率、目的、功能），再谈配方：
+  工具、属性、曲线、时长、弹簧、可打断性、编排、减弱动效、性能；
+  动效审计既会加，也同样会删。
+- **交互**：按下即反馈、键盘路径、浮层行为、1:1 跟手并带着松手速度收尾的手势，
+  以及让网页在手机上“像装上去的应用”的那些细小修复。
+- **组件配方**：纯 HTML、CSS 和 JavaScript 写成（菜单、提示、对话框、可拖拽抽屉、
+  轮播、通知、折叠、标签页、列表增删、弹簧），带脚本的配方都在真实浏览器里跑过，
+  并附有迁移到任意框架的对照表。
+- **Web 平台优先**：先用原生 `dialog`、`popover`、`details` 和滚动吸附，再考虑库；
+  对较新特性有明确的支持策略；表单、无障碍细节，以及把性能当作体验的一部分。
+- **压力测试**：一份“真实可能出现”的最坏数据目录、对应的故障特征和修复方法，
+  通过与演示数据相同的入口切换进去。
+- **数据看板**：把“什么算问题”写成数字规则、编码阶梯、颜色强度朝问题方向增长、
+  诚实的涨跌标记，以及已知总数核对。
+- **落地页与文案**：一个提议、一类受众、一个动作；用事实清单决定页面能说什么；
+  把文案的“AI 味”当作评审证据。
+- **质量标准与评审**：层级、字体、色彩与对比度、状态、无障碍、国际化；
+  用“每个维度都要做决定”取代审美禁令；中文与双语界面；评审先看渲染结果再看 lint，
+  能核对的逐项给出证据，发现分为 P0 到 P3，其余交给评审人判断。
 - **平台规范**：Web、iOS/iPadOS、Android、macOS、Windows、Linux、浏览器扩展、
-  CLI/TUI、邮件、打印、幻灯片、电视、手表和空间计算。
-- **起步设计系统**：203 个 DTCG 令牌（亮色/暗色双模式），声明了 58 组对比度配对
-  （共 116 项检查）全部通过；组件放在 cascade layer 中，附带实时预览页；
-  另有应用、网站、幻灯片和文档脚手架。
+  CLI/TUI、电视、手表和空间计算。
+- **起步设计系统**：207 个 DTCG 令牌（亮色/暗色双模式），声明了 58 组对比度配对
+  （共 116 项检查）全部通过；组件放在 cascade layer 中，自带按压反馈、动效令牌、
+  减弱动效的底线和触屏默认值，附带实时预览页；另有应用和网站原型脚手架。
 - **工具**（`scripts/pfui.py`）：环境诊断、进度状态、脚手架、本地审阅台、一键检查、
-  46 条设计 lint 规则，以及从同一份令牌生成 CSS、iOS、Android、Flutter 的管线。
-- **治理机制**：内容防火墙（需求说明永远不会变成界面文案）、生产 UI 的显式审批门禁、
-  不可信媒体策略、脱敏示例数据，以及可选历史重置所需的已验证恢复快照。
+  48 条设计 lint 规则、原型与生产截图的并排对照，以及从同一份令牌生成 CSS、iOS、Android、Flutter 的管线。
+- **治理机制**：内容防火墙（需求说明永远不会变成界面文案）、两条通道的门禁
+  （设计变更需要已批准的原型；缺陷修复可以直接改生产代码）、不可信媒体策略、脱敏示例数据。
 
 ## 快速开始
 
@@ -34,45 +85,54 @@
 S=.agents/skills/prototype-first-ui/scripts
 python $S/pfui.py doctor                                   # 这台机器能验证什么？
 python $S/pfui.py init system --name "Harbor"              # 令牌、组件、预览页
-python $S/pfui.py init app --name "Orders" --platform ios  # 带状态视图的原型骨架
+python $S/pfui.py init app --name "Orders" --platform ios  # 原型骨架：状态、数据集、动效令牌、规范页
 python $S/pfui.py serve designs                            # http://127.0.0.1:8765/__pfui/review.html
 python $S/pfui.py check                                    # 记录、令牌、对比度、lint
+```
+
+审阅台可以把任意页面切到每个状态、变体、数据集、主题、平台和宽度，
+以四分之一速度或减弱模式播放动效，并重播入场动画：
+
+```text
+index.html?state=empty&theme=dark&platform=ios
+index.html?variant=dense&data=worst&motion=slow
 ```
 
 然后这样对 Agent 说：
 
 ```text
-$prototype-first-ui critique
-在移动端和桌面宽度、亮色和暗色下评审我们的设置页，按质量量表打分并附截图证据，
-按影响排序给出改进项。
+$prototype-first-ui explore
+用我们的令牌和同一份数据，给邀请页做三个真正不同的方案，并告诉我每个方案的代价。
 ```
 
 ## 模式
 
 | 模式 | 产出 |
 |---|---|
+| `shape` | 为还没有界面的想法写出并确认简报：用户、任务、频率、页面、承诺 |
+| `explore` | 在真实维度上分化的命名变体，可切换审阅，附取舍对照表 |
+| `prototype` | 页面、流程和组件，每个状态、变体和数据集都有独立链接 |
+| `critique` | 以证据支撑的逐项核对、分级的发现，以及交给评审人的问题 |
+| `optimize` | 动效审计、交互评审、触屏、平台或文案检查、压力测试的发现清单 |
+| `adopt` | 与线上一致的基线原型，并映射到对应的路由和文件 |
 | `system` | 令牌、主题、组件、预览页和使用说明 |
-| `critique` | 以证据支撑、按量表打分的质量评审 |
-| `prototype` / `explore` | 页面、流程和备选结构，每个状态都有独立链接 |
-| `compose` | 幻灯片、文档、海报、社交图片、图解、邮件 |
-| `visualize` | 指标定义清晰、数据经过核对的图表和看板 |
 | `audit`、`approve`、`implement`、`verify`、`sync` | 生产 UI 生命周期 |
-| `bootstrap` | 可选的仓库清理与本地历史重置，包含恢复快照 |
 
-生产 UI 保留门禁：审计、原型、审阅、显式批准、纯设计提交、实现门禁、
-实现一个切片、验证。独立产物按其媒介验证，不虚构路由或审批提交。
+设计变更保留门禁：原型、审阅、显式批准、纯设计提交、实现门禁、实现一个切片、验证。
+缺陷修复（对比度、溢出、缺失的焦点环、与已批准原型的偏差）可以直接修改，
+改动最小并单独提交。独立原型按同样方式验证，但不虚构路由或审批提交。
 
 ## 命令
 
 | 命令 | 用途 |
 |---|---|
-| `pfui.py doctor` | Git、浏览器、自动化、导出器、技术栈、令牌来源 |
+| `pfui.py doctor` | Git、浏览器、自动化、技术栈（框架、组件库与动效库）、令牌来源 |
 | `pfui.py status` | 交付物、审阅状态和下一步 |
-| `pfui.py init system\|app\|site\|deck\|doc` | 起步系统或脚手架；文案以 `{{slot}}` 留作待决内容 |
-| `pfui.py serve` | 本地预览和审阅台：状态、主题、平台、宽度、总览视图 |
+| `pfui.py init system\|app\|site` | 起步系统或原型骨架；文案以 `{{slot}}` 留作待决内容 |
+| `pfui.py serve` | 本地预览和审阅台：状态、变体、数据集、主题、平台、宽度、慢放与减弱动效、总览视图 |
 | `pfui.py check [--final]` | 审阅记录、UI 契约、来源、文案清单、令牌对比度、lint |
 | `pfui.py tokens check\|build\|ramp\|contrast` | DTCG 令牌转 CSS、iOS 资源目录与 Swift、Android 资源、Flutter |
-| `pfui.py lint` | 可访问名称、焦点、对比度、触控尺寸、字体与色彩纪律、动效、占位符、资源、邮件 |
+| `pfui.py lint` | 可访问名称、焦点、对比度、触控尺寸、字体与色彩纪律、动效工艺（ease-in、scale(0)、过长时长、布局属性过渡、未限定的 hover）、占位符、资源 |
 | `pfui.py content`、`pfui.py gate` | 渲染文案清单和生产 UI 门禁 |
 
 完整说明见[工具参考](references/tooling.md)。
@@ -81,8 +141,7 @@ $prototype-first-ui critique
 
 - 支持文件读写的 AI Agent；执行检查需要命令行。
 - 可选：Python 3.9+（只用标准库）运行工具；Git 用于生产 UI 提交门禁；
-  浏览器、模拟器用于渲染审阅；需要特定格式时再用图片生成和导出工具
-  （LibreOffice、python-pptx、pandoc 等）。`pfui.py doctor` 会列出现有能力。
+  浏览器、模拟器用于渲染审阅；真机用于判断手势与触感。`pfui.py doctor` 会列出现有能力。
 
 ## 安装
 
@@ -103,30 +162,45 @@ npx skills add DejavuMoe/prototype-first-ui --skill prototype-first-ui --copy
 ## 示例
 
 ```text
-$prototype-first-ui system
-以我们的青绿色重塑起步系统，亮色和暗色下所有对比度配对保持通过，
-并从同一份令牌文件生成 CSS、iOS、Android 和 Flutter 输出。
-
 $prototype-first-ui prototype
 为文件管理器制作批量重命名原型：预览、冲突、进度、取消和错误。附上状态链接供审阅。
 
-$prototype-first-ui compose
-用已确认的文案制作六页介绍幻灯片，并说明当前环境缺少哪些导出格式。
+$prototype-first-ui optimize
+审计应用里的每一处动画。在改任何东西之前，告诉我哪些该删、哪些该减弱，
+以及少数几处真正值得加动效的地方。
+
+$prototype-first-ui optimize
+用真实可能出现的最坏数据对成员列表做压力测试，给我看 320px 下哪些地方坏了。
 ```
 
 审阅通过后，用 `$prototype-first-ui implement` 并给出已批准的文件和设计提交。
 更多示例：[中文](references/prompts.zh-CN.md) · [English](references/prompts.en.md)。
 
-[技能指令](SKILL.md) · [设计质量](references/design-quality.md) ·
-[平台规范](references/platforms.md) · [工作流](references/workflow.md) ·
-[发布指南](RELEASING.md) · [更新日志](CHANGELOG.md)
+[技能指令](SKILL.md) · [原型](references/ui-design.md) · [动效](references/motion.md) ·
+[交互](references/interaction.md) · [组件配方](references/recipes.md) ·
+[Web 平台](references/web-platform.md) · [压力测试](references/stress-test.md) ·
+[数据看板](references/data-visualization.md) · [落地页与文案](references/landing-page.md) ·
+[设计质量](references/design-quality.md) · [平台规范](references/platforms.md) ·
+[工作流](references/workflow.md) · [发布指南](RELEASING.md) · [更新日志](CHANGELOG.md)
 
-## 从 2.x 升级
+## 从 3.x 升级
 
-审批记录只认项目自有的 `design-review.json`；实现门禁会核对所有已登记的原型依赖，
-包括二进制资产。按[升级说明](references/design-review.md#upgrading-a-2x-project)处理，
-旧的状态标记不会自动变成新批准。原有 UI、文案和来源契约仍可使用，
-也不需要另外安装任何技能或编辑器。
+4.0 把技能收窄到界面设计与原型，同时覆盖完整生命周期。
+
+- 审批门禁现在分两条通道。如果你的项目要求所有可见改动都先做原型，
+  在 `AGENTS.md` 里写明即可，更严格的规则优先。
+
+- 已移除：`compose` 与 `visualize` 模式、`pfui.py init deck` 和 `init doc`、
+  邮件 lint 媒介、打印/幻灯片/邮件平台规范、`doctor` 的导出器探测，
+  以及 `bootstrap` 历史重置（`bootstrap.py` 只保留非破坏性的 `scaffold`）。
+  已有的幻灯片和文档目录不会被改动，但不再按该类型生成脚手架或做 lint。
+- 起步令牌更名：`easing.enter` 改为 `easing.out`，`easing.exit` 已删除（退出同样用 ease-out），
+  新增 `easing.in-out`、`easing.sheet` 和 `duration.sheet`。
+  已有原型保留当时复制的旧样式快照，直到你主动刷新。
+- 已有原型可能出现新的 lint 发现：`ease-in`、`scale-zero` 为警告，
+  `motion-duration`、`layout-animation`、`hover-motion` 为提示。
+- 审批记录、UI 契约、文案清单和来源登记均不变。从 2.x 升级请先按
+  [升级说明](references/design-review.md#upgrading-a-2x-project)处理。
 
 ## 许可证
 

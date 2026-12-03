@@ -167,7 +167,7 @@
 
   // Review parameters that identify a prototype state; values are restricted
   // to short identifiers so no free-form or private data survives.
-  const REVIEW_PARAMETERS = ["state", "theme", "platform", "density", "slide"];
+  const REVIEW_PARAMETERS = ["state", "variant", "data", "theme", "platform", "density"];
   const REVIEW_VALUE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
   function reviewState(value) {

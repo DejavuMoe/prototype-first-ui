@@ -17,7 +17,7 @@ EXPECTED = [
     "workflow-gates",
     "package-validation",
     "javascript-syntax",
-    "bootstrap-safety",
+    "project-scaffold",
     "design-tokens",
     "design-lint",
     "starter-quality",

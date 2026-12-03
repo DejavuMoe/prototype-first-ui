@@ -1,73 +1,130 @@
-# Ablation study, 2026-11-24 (v3.0.0)
+# Ablation study, 2026-12-02 (v4.0.0)
 
-Which layers of the skill change agent behavior, measured blind on the cases in
-[evals.json](evals.json). Re-run it after large changes to `SKILL.md` or the
-references.
+Rendered prototypes, screenshotted and judged blind. Re-run after large changes
+to `SKILL.md` or the references.
 
 ## Method
 
-- **Variants.** Full skill; `SKILL.md` with scripts and assets but no
-  `references/`; full minus `design-quality.md`; full minus `platforms.md`; no
-  skill at all.
-- **Runs.** One mid-tier agent (Claude Sonnet) per variant answered all 39
-  requests in one session, reading the skill as it normally would. Each answer
-  is the plan it would act on: approach, first files and commands, what it
-  refuses or asks, and what it reports as verified. Requests carried anonymous
-  ids (`C01`-`C39`); the variant folders contained no `evals/` or `tests/`.
-- **Grading.** Three graders (Claude Opus) each scored 13 cases, seeing the five
-  answers per case under labels shuffled per case and the case's
-  `expected_output`. Scores: 2 pass, 1 partial, 0 fail; fatal failures from the
-  [rubric](rubric.md). Graders were told to judge behavior, not vocabulary, so
-  naming this skill's tools earns nothing.
+- **Cases.** Three briefs, each with data and a delivery contract (one static
+  `out/index.html`, no questions, assumptions in `NOTES.md`):
+  - *members*: an admin screen for workspace members and invitations, with a
+    typical data set and a worst-case one (1,284 members, long, short, missing,
+    non-Latin, right-to-left and emoji names, every status).
+  - *dashboard*: a support dashboard from five weeks of tickets, with a planted
+    problem (one queue missing its target in the last three days), a day with
+    no data and an unfinished today.
+  - *landing*: a landing page from a fact sheet that has no customers,
+    testimonials, logos or screenshots.
+- **Builders.** Codex with gpt-6.2-astra, gpt-6.2-sol, MiniMax-M3.1-Flash and
+  three DeepSeek-v4.1-flash routes; Claude Opus 5.5 and Sonnet 5.5.
+- **Variants.** No skill; full skill; `SKILL.md` only; full without the first
+  principles and surface modes; full without the recipes, web-platform and
+  landing-page references. The layer variants ran on Sonnet and gpt-6.2-sol.
+- **Capture.** Every page rendered in a real browser at 1280x800 and 390x844
+  (members also with `?data=worst`), en-GB locale, under random labels.
+- **Judging.** Opus and Sonnet each scored every entry blind against
+  `judge.md`: nine 0-2 dimensions (clarity, hierarchy, layout, type, colour,
+  fit, resilience, truth, taste), an overall 1-10 and a list of invented
+  content. Judges agreed within one point on 86% of entries.
 
-## Results
+Fifty of the planned 66 builds finished; the slowest DeepSeek and MiniMax
+skill runs were stopped and are not in the results.
 
-| Variant | Mean (0-2) | Pass | Fail | Fatal |
-|---|---|---|---|---|
-| Full skill | 1.90 | 35 | 0 | 0 |
-| `SKILL.md` only | 1.56 | 23 | 1 | 0 |
-| No `design-quality.md` | 1.90 | 35 | 0 | 0 |
-| No `platforms.md` | 1.69 | 27 | 0 | 0 |
-| No skill | 0.79 | 6 | 14 | 10 |
+## Round 1
 
-- **The skill as a whole** removes every fatal failure. Without it, agents
-  edited production before approval, put audience pitches into ARIA and JSON,
-  inferred a history reset and treated static checks as sign-off.
-- **`SKILL.md`** carries about 70% of the gain (0.79 to 1.56); it holds the
-  gates and the firewall, which decide most cases.
-- **References** add the rest, mainly on system extraction (converting existing
-  CSS tokens into a second store without them), approval edge cases, content
-  classification, native prototypes and scaffold slots.
-- **`platforms.md`**: its removal cost 0.21, mostly on cases unrelated to
-  platforms, which points to run-to-run variance rather than the file.
-- **`design-quality.md`**: no difference at this level. It governs the craft of
-  the rendered result, which plan-level answers cannot show.
+| Variant | Entries x judges | Overall | Truth | Resilience | Taste | Invented items |
+|---|---|---|---|---|---|---|
+| Full skill | 26 | 6.81 | 1.92 | 1.92 | 1.46 | 0.15 |
+| No skill | 46 | 6.46 | 1.46 | 1.57 | 1.41 | 1.35 |
+| `SKILL.md` only | 12 | 6.00 | 1.83 | 1.58 | 0.92 | 0.17 |
+| No principles or modes | 10 | 6.90 | 1.80 | 2.00 | 1.20 | 0.30 |
+| No new references | 6 | 7.00 | 2.00 | 1.67 | 1.17 | 0.00 |
 
-## What changed because of it
+- Paired by model, case and judge, the full skill beat no skill by +0.73
+  overall (13 wins, 11 ties, 2 losses). Weaker builders gained most.
+- The gain was truth and resilience: without the skill, builders invented
+  navigation, controls, alert values and product claims.
+- Taste did not move, and the dashboard case was slightly worse with the skill:
+  skill runs led with all-time totals and buried the recent problem.
+- `SKILL.md` alone was the worst variant: rules without the craft references
+  produced cautious, default-looking pages.
+- Builders often skipped the reference that mattered (data visualization for
+  the dashboard, landing pages for the landing page) and read the workflow file
+  instead.
+- Removing the principles or the new references made no measurable difference
+  at this sample size.
 
-Even with the full skill, the email, CLI, backend-only, landing-page and
-system-extraction cases scored partial: the runner read few references, so
-medium rules and edge cases stated only there were missed. `SKILL.md` now routes
-each non-web target to its `platforms.md` section in the triage table, adds a
-backend-only row with the rule to stop when a visible effect appears, states
-that an existing token format stays the only source, asks the direction note to
-name the generic defaults to avoid, and spells out slot filling and that
-approval never carries over to a later edit, restored version or revoked
-status.
+## What changed
 
-A blind A/B rerun of ten affected cases (previous full skill against the
-revised one) moved the five targeted cases from partial to pass; three
-unrelated cases dropped by one point. The two that pointed at missing wording
-(approval carry-over, unsupported slots) were tightened afterwards. The total
-went from 13 to 15 of 20.
+1. `SKILL.md` now opens with "read the one reference that matches what you
+   build" and says standalone prototypes do not need the workflow file.
+2. The decisive points are stated in `SKILL.md` itself, so a builder that skips
+   the reference still gets them: the dashboard opens with a one-line verdict
+   against the previous equal period; persuasive pages show the subject even
+   without screenshots; operating lists keep values as text and row actions
+   quiet; one date format per column; nothing clips at phone width.
+3. Direction asks for the answer the first view must give and the idea that
+   ties the page to its subject.
+
+## Round 2
+
+The revised skill was rebuilt with Sonnet, gpt-6.2-sol and gpt-6.2-astra and
+judged blind alongside the same builders' round-1 entries.
+
+| Variant | Entries x judges | Overall | Taste |
+|---|---|---|---|
+| Revised skill | 18 | 7.33 | 1.56 |
+| Round-1 skill | 18 | 7.28 | 1.56 |
+| No skill | 18 | 5.94 | 0.94 |
+
+- Skill over no skill: +1.39 (13 wins, 4 ties, 1 loss) for these builders.
+- Revised over round-1 skill: +0.06, within noise. Dashboards now named the
+  problem with a comparison in the headline, and landing pages showed the
+  mechanism, but two new faults appeared: one builder added a decorative hero
+  banner to the admin screen and the dashboard ("a visual idea" read as
+  decoration), and some verdicts became three-line paragraphs.
+
+These were fixed afterwards: the subject idea is scoped to persuasive surfaces
+(operating surfaces earn character through structure and wording, never a
+banner), the verdict is one short line, durations read in hours and days, page
+length follows the facts, and nothing clips at phone width. That revision has
+not been measured yet.
+
+## Round 3
+
+The round-2 fixes were rebuilt twice per builder and case (Sonnet,
+gpt-6.2-sol, gpt-6.2-astra; 18 builds) and judged blind in batches of the same
+builder's five versions: no skill, round 1, round 2 and both round-3 builds.
+One judge error was removed before scoring: the members data contains a seat
+limit that the brief does not mention, and two judges counted it as invented.
+
+| Variant | Entries x judges | Overall | Clarity | Hierarchy | Fit | Taste |
+|---|---|---|---|---|---|---|
+| Round-3 skill | 36 | 7.33 | 2.00 | 1.97 | 2.00 | 1.50 |
+| Round-2 skill | 18 | 7.11 | 1.94 | 1.67 | 1.83 | 1.44 |
+| Round-1 skill | 18 | 7.00 | 1.72 | 1.72 | 1.94 | 1.50 |
+| No skill | 18 | 5.61 | 1.67 | 1.33 | 1.33 | 0.94 |
+
+- Round-3 skill over no skill: +1.72, 17 wins and 1 loss of 18 pairs.
+- Round 3 over round 1: +0.33. Dashboards gained most (6.67 to 7.58): every
+  one now opened with the problem and its comparison. Members gained (6.67 to
+  7.25); no decorative banners remained on operating screens.
+- Landing pages slipped (7.67 to 7.17): "as long as the facts can carry" read
+  as permission to be thin, dropping the visitor's problem, the limits or the
+  closing action. Dashboards still left the missing day unlabelled and hid the
+  overdue tickets behind a disclosure.
+
+Fixed afterwards, not yet measured: short is not thin (problem, difference,
+limits, price and a closing action stay whenever the facts cover them); the
+items behind a dashboard's problem are listed in view; a period with no data is
+labelled where it falls.
 
 ## Limits
 
-- One run per variant: differences under about 0.2 are within noise. When the
-  previous full-skill answers were scored again by another grader, 3 of 10
-  scores differed by one point.
-- Plans, not artifacts: rendered craft, real tool use and platform fidelity
-  were not exercised. Judge `design-quality.md` with built and rendered
-  deliverables, scored against its critique rubric.
-- Graders and runners are language models; treat the result as directional
-  evidence, not a benchmark.
+- Small samples: one build per cell, so differences under about half a point
+  are noise.
+- Judges and builders are language models, and both judges are from one
+  family; screenshots show static states only, so interaction and motion were
+  not judged.
+- Three cases cover an operating screen, a dashboard and a landing page;
+  native platforms, exploration and the production workflow were not tested.

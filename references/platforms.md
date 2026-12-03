@@ -1,4 +1,4 @@
-# Platform and medium profiles
+# Platform profiles
 
 Read the section for each target. The project's own platform rules and design
 system win over these defaults. Combine with the
@@ -13,8 +13,9 @@ system win over these defaults. Combine with the
   type scaling and system behavior.
 - Otherwise build an HTML prototype: `pfui.py init app --platform
   web|desktop|ios|android`. Treat it as an approximation and list what it
-  cannot show: gestures, system sheets and pickers, haptics, Dynamic Type and
-  font-scale reflow, keyboard avoidance, window management.
+  cannot show: gesture feel, system sheets and pickers, haptics, Dynamic Type
+  and font-scale reflow, keyboard avoidance, system transitions, window
+  management ([interaction](interaction.md#what-a-prototype-can-prove)).
 - One brand, many platforms: share tokens and identity; let navigation,
   controls, back behavior, typography and capitalization follow each platform.
   `pfui.py tokens build designs/system/tokens.json --out build/tokens --format
@@ -31,9 +32,6 @@ system win over these defaults. Combine with the
 | Linux desktop | GTK/libadwaita or Qt/KDE | Running app, Orca | GNOME or KDE guidelines for the toolkit |
 | Browser extension | HTML popup, options page, side panel | Load unpacked; test on varied host pages | Small popup, isolated injected UI, minimal permissions |
 | CLI / TUI | Text transcripts, then the real binary | 80x24 terminal, NO_COLOR, piped output, screen reader | Readable without color, machine output, exit codes |
-| Email | Table-based HTML, inline CSS | Major clients when a preview service is available; images-off; dark mode | 600px, no scripts, hosted images |
-| Print / PDF | HTML with @page (`pfui.py init doc`) or native tools | Every rendered page of the PDF | Page geometry, breaks, resolution |
-| Slides | HTML deck (`pfui.py init deck`) or a real PPTX exporter | Rendered slides and the exported file | Projection sizes, one idea per slide |
 | Watch, TV, spatial, car | Native stack and simulator only | Device or simulator | Glanceability, focus navigation, distance, safety |
 
 ## Web
@@ -46,7 +44,9 @@ system win over these defaults. Combine with the
   avoid layout shift, prefer system fonts or self-hosted fonts with
   `font-display: swap`, keep the critical path small.
 - Standalone and installed web apps: `viewport-fit=cover` plus
-  `env(safe-area-inset-*)` padding.
+  `env(safe-area-inset-*)` padding. The phone-browser fixes that make a web app
+  feel installed (sticky hover, tap flash, viewport units, input zoom,
+  overscroll) are in [interaction](interaction.md#touch-and-phone-browsers).
 - Support the browsers the project names; feature-detect instead of sniffing.
 
 ## iOS and iPadOS
@@ -64,6 +64,9 @@ system win over these defaults. Combine with the
   menus. Use symbol-style icons consistent with the system set.
 - iPad: sidebars and split views, multitasking widths, pointer hover, hardware
   keyboard shortcuts.
+- Motion: system springs and transitions, interruptible by default; sheets
+  follow the finger and can be caught mid-dismiss; haptics only on meaningful
+  events.
 - Verify: VoiceOver labels, traits and order; Dynamic Type; dark mode;
   landscape; Reduce Motion and Reduce Transparency.
 - Tokens: `--format ios` writes an asset catalog (light and dark appearances)
@@ -82,8 +85,10 @@ system win over these defaults. Combine with the
   creation action.
 - Dynamic color is optional; brand palettes must still pass contrast in light
   and dark schemes.
+- Motion: Material motion tokens (duration and easing sets), shared-axis and
+  container transforms for navigation, the predictive back preview.
 - Verify: TalkBack order and labels, font scale, dark theme, landscape, large
-  screens and foldables when supported.
+  screens and foldables when supported, Remove animations.
 - Tokens: `--format android` writes `values/colors.xml`,
   `values-night/colors.xml`, `dimens.xml` and `integers.xml`.
 
@@ -104,6 +109,8 @@ system win over these defaults. Combine with the
   layouts, or KDE Breeze conventions).
 - Electron and Tauri: per-OS title bar, menus and shortcuts rather than one
   web-styled chrome everywhere.
+- Desktop tools are used all day and largely from the keyboard: menus, palettes
+  and panel switches open instantly, with no entrance animation.
 - `--platform desktop` in init and lint: 32px controls, native cursor, desktop
   target sizes.
 
@@ -130,36 +137,6 @@ system win over these defaults. Combine with the
 - Prototype with realistic plain-text transcripts of sessions, including help
   output, errors, partial failure, empty results and the `--json` form.
 
-## Email
-
-- Single column, about 600px wide; tables for structural layout; critical CSS
-  inlined; no scripts or forms; buttons built from HTML and CSS, not images.
-- Images are hosted and may be blocked: every image has alt text and the
-  message reads without them. Lint with `pfui.py lint --medium email`.
-- Clients may invert colors in dark mode: avoid transparent logos that vanish on
-  dark backgrounds; check both schemes.
-- Legal footer content (address, unsubscribe) comes from an authoritative
-  source, never invented.
-
-## Print and PDF
-
-- Geometry through `@page`: size, margins (wider binding edge for bound
-  documents), running headers or footers, page numbers.
-- Body 9-11pt, 60-75 characters per line; headings keep with the following
-  text; avoid widows and orphans; do not split table rows or figures.
-- Raster images at least 300 dpi at printed size; charts as vectors.
-- Commercial press needs CMYK conversion, bleed and crop marks, which HTML
-  rendering does not guarantee: state that limitation or use a press-capable
-  tool.
-- Verify by exporting the PDF and inspecting every page.
-
-## Slides
-
-See [visual communication](visual-communication.md). The deck scaffold uses a
-1920x1080 canvas, a 24/32/40/72/96/132px projection scale, `?slide=N` URLs,
-speaker notes and print-to-PDF at slide size. PPTX requires a real exporter;
-never rename HTML or PDF output as PPTX.
-
 ## Watch, TV, spatial and automotive
 
 - Watch: glanceable, one task at a time, large type, the platform's complications
@@ -179,3 +156,5 @@ Electron and Tauri: decide per component whether it is "same everywhere"
 (brand content, illustrations, data views) or "native per platform"
 (navigation, back, pickers, menus, sheets, system dialogs, text input). Share
 tokens; test each platform separately; report untested platforms as unverified.
+In React Native and Expo keep animation and gestures off the JavaScript thread
+and use the platform's sheet and navigation transitions.

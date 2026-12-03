@@ -7,20 +7,19 @@ not invent unavailable tools or claim capabilities based on another product.
 
 Run `python <skill>/scripts/pfui.py doctor` (or `--json`) once per session. It
 reports Git and repository state, browser executables, automation (Playwright,
-adb, xcrun), exporters (LibreOffice, pandoc, typst, python-pptx, Pillow and
-others), the detected stack and platforms, token sources and existing design
-deliverables. It cannot see tools that live inside the agent itself, such as a
+adb, xcrun), the detected stack (frameworks, component and motion libraries)
+and platforms, token sources and existing design deliverables. It cannot see tools that live inside the agent itself, such as a
 built-in browser or screenshot tool; those count too.
 
 ## Capability levels
 
 ### Level 1: files and repository
 
-Required for the scripted product UI workflow and optional bootstrap: read,
-search and write files; run local commands; use Git; read command output.
+Required for the scripted product UI workflow: read, search and write files;
+run local commands; use Git; read command output.
 
 Without Git or a shell, the UI commit gate cannot run. File-capable agents can
-still author systems, decks, diagrams and static prototypes; report the missing
+still author design systems and static prototypes; report the missing
 checks and never claim gated implementation. Read-only agents can provide a
 specification but must not claim to have created files.
 
@@ -76,10 +75,10 @@ that repository is intentionally tied to that client.
 - Paths in the skill are relative to its folder. Use `python3` where `python`
   is not Python 3; on Windows, `py -3` also works.
 
-Image generation, native document export and chart rendering are optional.
-Reuse available tools or project libraries; HTML, CSS and SVG are the portable
-editable fallback. A missing PPTX, PDF or native renderer is reported as a
-missing deliverable or check, never silently replaced. Do not impose a model
+Image generation, chart rendering and motion libraries are optional. Reuse
+available tools or project libraries; HTML, CSS and SVG are the portable
+editable fallback. A missing native runtime, simulator or device is reported as
+a missing check, never silently replaced by a browser preview. Do not impose a model
 family, hosted artifact API, custom editor or Node runtime on every agent
 because one adapter uses it.
 
@@ -104,8 +103,8 @@ When the harness cannot ask during execution:
    provisional copy review (never final sign-off).
 3. Validate files, links, local assets and JSON records.
 4. Keep the deliverable `needs-review`.
-5. Report that hierarchy, clipping, runtime interaction, computed accessibility
-   and final DOM content remain unverified.
+5. Report that hierarchy, clipping, runtime interaction, motion and gesture
+   feel, computed accessibility and final DOM content remain unverified.
 
 ## Multimodal-input fallback
 
@@ -121,7 +120,7 @@ checks or visual comparison; they are never required. When used:
 
 - give them the exact mode, paths, source roles and read-only scope;
 - prohibit production writes during design review;
-- merge findings through the structured records (rubric scores, lint JSON,
+- merge findings through the structured records (critique checks, lint JSON,
   content inventory) rather than free-form prompt chains;
 - never let a subagent approve, reset history, publish or override the user's
   content authority.

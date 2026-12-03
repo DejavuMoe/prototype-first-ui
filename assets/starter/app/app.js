@@ -6,8 +6,12 @@
  * - data-go="loading -> ready" simulates an async flow, showing each state in
  *   order. Simulated effects are prototype-only: say so in the handoff, never in
  *   the interface.
- * - Build the ready view from window.FIXTURES (fixtures.js). Fixtures stay
- *   synthetic: no real customer data, credentials, private URLs or local paths.
+ * - Build the ready view from window.FIXTURES[<set>] (fixtures.js). The set
+ *   comes from ?data=demo|worst, so the same markup is reviewed against kind
+ *   data and worst-case data. Fixtures stay synthetic: no real customer data,
+ *   credentials, private URLs or local paths.
+ * - Motion: styles/base.css gives controls press feedback and tokens for
+ *   duration and easing. Review it with ?motion=slow and ?motion=reduce.
  */
 (function prototype(doc, win) {
   "use strict";
@@ -28,6 +32,7 @@
 
   function renderReady(container, fixtures) {
     if (!container || !fixtures) return;
+    // `fixtures` is the active set, for example window.FIXTURES.worst.
     // Replace the ready.content slot in index.html with markup built here
     // from fixtures, or write the ready view directly in HTML. Either way the
     // copy must trace to evidence or approved content.
@@ -43,9 +48,7 @@
   doc.addEventListener("pfui:params", function onParams(event) {
     var main = doc.getElementById("main");
     if (main) main.setAttribute("aria-busy", String(event.detail.state === "loading"));
-  });
-
-  doc.addEventListener("DOMContentLoaded", function ready() {
-    renderReady(doc.getElementById("ready-content"), win.FIXTURES || null);
+    var sets = win.FIXTURES || {};
+    renderReady(doc.getElementById("ready-content"), sets[event.detail.data] || null);
   });
 })(document, window);

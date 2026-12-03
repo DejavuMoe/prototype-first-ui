@@ -9,13 +9,32 @@
 
 @layer pfui.reset {
   *, *::before, *::after { box-sizing: border-box; }
-  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  /* No grey flash on tap: every control below draws its own pressed state. */
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+  /* Taps fire immediately instead of waiting for a possible double-tap zoom. */
+  :where(a, button, summary, label, select, [role="button"], [role="tab"], [role="switch"]) { touch-action: manipulation; }
   body { margin: 0; }
   :where(h1, h2, h3, h4, h5, h6, p, figure, blockquote, dl, dd, pre) { margin: 0; }
   :where(ul, ol)[role="list"] { list-style: none; margin: 0; padding: 0; }
   :where(img, video, canvas) { display: block; max-width: 100%; height: auto; }
   :where(input, button, textarea, select) { font: inherit; color: inherit; letter-spacing: inherit; }
   :where(textarea) { resize: vertical; }
+  /* Nothing is left as the browser drew it: selection, scrollbars, autofill and the file button take the tokens. */
+  ::selection { background: var(--color-accent-default); color: var(--color-text-on-accent); }
+  :root { scrollbar-color: var(--color-border-control) transparent; }
+  :where(input, textarea, select):autofill { box-shadow: 0 0 0 100vmax var(--color-bg-field) inset; -webkit-text-fill-color: var(--color-text-primary); caret-color: var(--color-text-primary); }
+  :where(input[type="number"]) { appearance: textfield; }
+  :where(input[type="number"])::-webkit-inner-spin-button { appearance: none; margin: 0; }
+  :where(input[type="file"])::file-selector-button {
+    margin-inline-end: var(--space-3);
+    padding: var(--space-1) var(--space-3);
+    border: var(--border-width-thin) solid var(--color-border-control);
+    border-radius: var(--radius-md);
+    background: var(--color-bg-surface);
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
   :where(table) { border-collapse: collapse; }
   [hidden] { display: none !important; }
 }
@@ -135,17 +154,35 @@
 
   hr { border: 0; border-top: 1px solid var(--color-border-subtle); margin-block: var(--space-6); }
 
+  /*
+   * Reduced motion means fewer and gentler, not none: colour and opacity still
+   * transition so state changes stay legible, movement and scale do not.
+   * :root[data-motion="reduce"] repeats the block so reviews can switch it with
+   * ?motion=reduce (params.js) without changing the operating-system setting.
+   */
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
+      transition-property: color, background-color, border-color, outline-color, box-shadow, opacity !important;
       animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
       scroll-behavior: auto !important;
     }
+    .dialog[open] { animation: pfui-fade var(--duration-base) var(--easing-standard) !important; }
     .spinner, .btn[aria-busy="true"]::after {
-      animation-duration: 1.6s !important;
+      animation-duration: var(--duration-pulse) !important;
       animation-iteration-count: infinite !important;
     }
+  }
+  :root[data-motion="reduce"] *, :root[data-motion="reduce"] *::before, :root[data-motion="reduce"] *::after {
+    transition-property: color, background-color, border-color, outline-color, box-shadow, opacity !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+  :root[data-motion="reduce"] .dialog[open] { animation: pfui-fade var(--duration-base) var(--easing-standard) !important; }
+  :root[data-motion="reduce"] .spinner, :root[data-motion="reduce"] .btn[aria-busy="true"]::after {
+    animation-duration: var(--duration-pulse) !important;
+    animation-iteration-count: infinite !important;
   }
 }
 
@@ -295,11 +332,13 @@
       background-color var(--duration-fast) var(--easing-standard),
       border-color var(--duration-fast) var(--easing-standard),
       color var(--duration-fast) var(--easing-standard),
-      box-shadow var(--duration-fast) var(--easing-standard);
+      box-shadow var(--duration-fast) var(--easing-standard),
+      transform var(--duration-fast) var(--easing-out);
   }
   :root[data-platform="desktop"] .btn { cursor: default; }
   .btn:is(:hover, .is-hover) { --_bg: var(--color-bg-subtle); --_border: var(--color-border-strong); }
-  .btn:is(:active, .is-active) { --_bg: var(--color-bg-muted); box-shadow: none; }
+  /* Feedback lands on the press, not on release, so the control feels like it heard. */
+  .btn:is(:active, .is-active) { --_bg: var(--color-bg-muted); box-shadow: none; transform: scale(0.97); }
   .btn.is-focus { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }
 
   .btn--primary { --_bg: var(--color-accent-default); --_fg: var(--color-text-on-accent); --_border: transparent; }
@@ -326,6 +365,7 @@
     --_fg: var(--color-text-disabled);
     --_border: var(--color-border-subtle);
     box-shadow: none;
+    transform: none;
     cursor: not-allowed;
   }
   .btn--ghost:is(:disabled, [aria-disabled="true"]) { --_bg: transparent; --_border: transparent; }
@@ -340,7 +380,7 @@
     border: 2px solid var(--_fg);
     border-inline-end-color: transparent;
     border-radius: 50%;
-    animation: pfui-spin 0.7s linear infinite;
+    animation: pfui-spin var(--duration-spin) linear infinite;
   }
 
   .segmented {
@@ -387,6 +427,10 @@
     font-size: var(--control-font-size);
     transition: border-color var(--duration-fast) var(--easing-standard);
   }
+  /* iOS zooms the page when a focused field is under 16px and never zooms back. */
+  @media (pointer: coarse) {
+    .input, .select, .textarea { font-size: max(1rem, var(--control-font-size)); }
+  }
   .textarea { padding-block: var(--space-2); min-height: calc(var(--control-h) * 2.5); line-height: 1.5; }
   :is(.input, .textarea)::placeholder { color: var(--color-text-tertiary); opacity: 1; }
   :is(.input, .select, .textarea):is(:hover, .is-hover):not(:disabled, :focus-visible) { border-color: var(--color-text-tertiary); }
@@ -415,9 +459,58 @@
     background-size: 5px 5px, 5px 5px;
     background-repeat: no-repeat;
   }
+  /* The open list is drawn by the system too, where the browser can hand it over. */
+  @supports (appearance: base-select) {
+    .select, .select::picker(select) { appearance: base-select; }
+    .select { padding-inline-end: var(--control-px); background-image: none; }
+    .select::picker-icon { color: var(--color-text-secondary); transition: rotate var(--duration-fast) var(--easing-out); }
+    .select:open::picker-icon { rotate: 180deg; }
+    .select::picker(select) {
+      margin-block: var(--space-1);
+      padding: var(--space-1);
+      border: var(--border-width-thin) solid var(--color-border-default);
+      border-radius: var(--radius-md);
+      background: var(--color-bg-raised);
+      box-shadow: var(--shadow-md);
+    }
+    .select option { padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); }
+    .select option:is(:hover, :focus-visible) { background: var(--color-bg-subtle); }
+    .select option:checked { font-weight: var(--font-weight-semibold); }
+    .select option::checkmark { color: var(--color-accent-default); }
+  }
 
   .check { display: inline-flex; align-items: flex-start; gap: var(--space-2); min-height: var(--target-min); line-height: 1.4; cursor: pointer; }
-  .check > input:not(.switch) { flex: none; width: 1rem; height: 1rem; margin: 0.15rem 0 0; accent-color: var(--color-accent-default); cursor: inherit; }
+  .check > input:not(.switch) {
+    appearance: none;
+    flex: none;
+    display: grid;
+    place-content: center;
+    width: 1rem;
+    height: 1rem;
+    margin: 0.15rem 0 0;
+    border: var(--border-width-thin) solid var(--color-border-control);
+    border-radius: var(--radius-sm);
+    background: var(--color-bg-field);
+    cursor: inherit;
+    transition: background-color var(--duration-fast) var(--easing-standard), border-color var(--duration-fast) var(--easing-standard);
+  }
+  .check > input[type="radio"] { border-radius: var(--radius-full); }
+  .check > input:not(.switch)::before {
+    content: "";
+    width: 0.625rem;
+    height: 0.625rem;
+    background: var(--color-text-on-accent);
+    clip-path: polygon(14% 44%, 0 65%, 43% 100%, 100% 22%, 84% 8%, 40% 68%);
+    opacity: 0;
+    transition: opacity var(--duration-instant) var(--easing-standard);
+  }
+  .check > input[type="radio"]::before { clip-path: circle(32%); }
+  .check > input:not(.switch):indeterminate::before { clip-path: inset(40% 10%); }
+  .check > input:not(.switch):is(:checked, :indeterminate) { border-color: var(--color-accent-default); background: var(--color-accent-default); }
+  .check > input:not(.switch):is(:checked, :indeterminate)::before { opacity: 1; }
+  .check > input:not(.switch):is(:hover, .is-hover):not(:disabled, :checked, :indeterminate) { border-color: var(--color-text-tertiary); }
+  .check > input:not(.switch):disabled { border-color: var(--color-border-default); background: var(--color-bg-subtle); }
+  .check > input:not(.switch):disabled:is(:checked, :indeterminate) { background: var(--color-border-control); border-color: var(--color-border-control); }
   .check:has(> input:disabled) { color: var(--color-text-disabled); cursor: not-allowed; }
 
   .switch {
@@ -578,7 +671,7 @@
     border-inline-end-color: transparent;
     border-radius: 50%;
     vertical-align: -0.15em;
-    animation: pfui-spin 0.7s linear infinite;
+    animation: pfui-spin var(--duration-spin) linear infinite;
   }
 
   .skeleton {
@@ -587,7 +680,7 @@
     border-radius: var(--radius-sm);
     background: linear-gradient(90deg, var(--color-bg-muted) 25%, var(--color-bg-subtle) 40%, var(--color-bg-muted) 60%);
     background-size: 400% 100%;
-    animation: pfui-shimmer 1.6s var(--easing-standard) infinite;
+    animation: pfui-shimmer var(--duration-pulse) var(--easing-standard) infinite;
   }
 
   .empty {
@@ -660,7 +753,7 @@
     inset-inline: var(--space-3);
     bottom: -1px;
     height: 2px;
-    border-radius: 2px;
+    border-radius: var(--radius-full);
     background: var(--color-accent-default);
   }
 
@@ -781,7 +874,7 @@
     box-shadow: var(--shadow-lg);
   }
   .dialog::backdrop { background: var(--color-bg-overlay); }
-  .dialog[open] { animation: pfui-rise var(--duration-base) var(--easing-enter); }
+  .dialog[open] { animation: pfui-rise var(--duration-base) var(--easing-out); }
   .dialog__header { padding: var(--space-5) var(--space-6) 0; }
   .dialog__title { font-size: var(--font-size-xl); font-weight: var(--font-weight-semibold); line-height: 1.35; }
   .dialog__body { padding: var(--space-2) var(--space-6) var(--space-5); color: var(--color-text-secondary); }
@@ -803,12 +896,15 @@
 
   @keyframes pfui-spin { to { transform: rotate(360deg); } }
   @keyframes pfui-shimmer { from { background-position: 100% 50%; } to { background-position: 0 50%; } }
-  @keyframes pfui-rise { from { opacity: 0; transform: translateY(8px) scale(0.985); } }
+  @keyframes pfui-rise { from { opacity: 0; transform: translateY(8px) scale(0.97); } }
+  @keyframes pfui-fade { from { opacity: 0; } }
 
   /* Windows High Contrast and other forced-color modes. */
   @media (forced-colors: active) {
     .btn, .segmented__item, .input, .select, .textarea, .badge, .panel, .menu, .dialog, .toast { border: 1px solid CanvasText; }
     .switch { border: 1px solid CanvasText; background: Canvas; }
+    .check > input:not(.switch) { appearance: auto; }
+    .check > input:not(.switch)::before { content: none; }
     .switch::before { background: CanvasText; }
     .switch:checked { background: Highlight; }
     .tab[aria-selected="true"]::after, .nav__item[aria-current="page"] { background: Highlight; color: HighlightText; }

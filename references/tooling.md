@@ -11,13 +11,13 @@ packages, uploads files or binds beyond 127.0.0.1.
 
 | Command | Purpose |
 |---|---|
-| `pfui.py doctor [path] [--json]` | Git and repository state, browsers, automation (Playwright, adb, xcrun), exporters (LibreOffice, pandoc, typst, python-pptx...), detected stack, platforms, token sources and design deliverables |
+| `pfui.py doctor [path] [--json]` | Git and repository state, browsers, automation (Playwright, adb, xcrun), detected stack (frameworks, component and motion libraries), platforms, token sources and design deliverables |
 | `pfui.py status [root] [--json]` | Each deliverable's kind, platform, review status per file, contract surfaces, last commit, uncommitted changes and next step |
-| `pfui.py init <kind> [options]` | Scaffold `system`, `app`, `site`, `deck` or `doc` |
+| `pfui.py init <kind> [options]` | Scaffold `system`, `app` or `site` |
 | `pfui.py serve [dir] [--port 8765]` | Static preview on 127.0.0.1 plus the review harness at `/__pfui/review.html` |
 | `pfui.py check [root] [--final] [--strict] [--json]` | All applicable checks under a root |
 | `pfui.py tokens check\|build\|ramp\|contrast ...` | DTCG token validation, contrast, platform builds, OKLCH ramps |
-| `pfui.py lint [paths] [--platform P] [--medium M] [--strict] [--json] [--list-rules]` | Static design lint |
+| `pfui.py lint [paths] [--platform P] [--strict] [--json] [--list-rules]` | Static design lint |
 | `pfui.py content seed\|static-scan\|check ...` | Content inventory for product UI copy |
 | `pfui.py gate review\|approval\|contract\|sources\|structure\|design-scope\|implementation-gate ...` | Product UI gates |
 
@@ -29,8 +29,6 @@ packages, uploads files or binds beyond 127.0.0.1.
 python <skill>/scripts/pfui.py init system --name "Harbor"
 python <skill>/scripts/pfui.py init app --name "Harbor" --slug orders --platform ios --product
 python <skill>/scripts/pfui.py init site --name "Harbor" --slug launch --lang zh-CN
-python <skill>/scripts/pfui.py init deck --name "Harbor" --slug q3-review
-python <skill>/scripts/pfui.py init doc --name "Harbor" --slug field-report --page Letter
 ```
 
 `--name` is the real product or brand name: it appears in page titles and brand
@@ -38,9 +36,20 @@ areas, so it is never a task label. `--slug` names the folder
 (`designs/<slug>`).
 
 - `system` writes `tokens.json` (source), `tokens.css` (generated),
-  `base.css` (components in cascade layers), `params.js`, `components.html`
+  `base.css` (components in cascade layers, with press feedback, motion tokens,
+  a reduced-motion floor and touch defaults), `params.js`, `components.html`
   (live gallery with contrast readouts, theme, density and platform switches)
   and `foundations.md`.
+- `app` and `site` record `"stops": {"brief": null, "direction": null}` in
+  `pfui.json`. Write the user's own words into each once they have answered;
+  `status` shows the current stop and `check` fails on work that ran ahead of
+  one. Pass `--change` for a change to an aligned product, which has no such
+  stops.
+- `app` adds state views (`ready`, `loading`, `empty`, `error`) and
+  `fixtures.js` with `demo` and `worst` data sets; `site` is a content page.
+  Both also get `system.html`, the gallery re-pointed at the prototype's own
+  styles with a Language and a Product patterns section to fill
+  ([the spec page](design-system.md#the-spec-page)).
 - Other kinds copy `tokens.css`, `base.css` and `params.js` into `styles/` from
   `--system`, else `designs/system/`, else the starter. The copy is a snapshot
   so an approved prototype stays reproducible; `pfui.json` records its source.
@@ -51,16 +60,26 @@ areas, so it is never a task label. `--slug` names the folder
 - Existing files are never overwritten. `--force` only allows a non-empty
   folder and adds missing files.
 
-## serve and state URLs
+## serve and review URLs
 
-Prototype pages show one `[data-state-view]` at a time. `styles/params.js`
-maps URL parameters to the page, so every state has a stable address for
-screenshots and DOM capture:
+`styles/params.js` maps URL parameters to the page, so every state, variant and
+data set has a stable address for screenshots and DOM capture:
 
 ```text
 index.html?state=empty&theme=dark&platform=android&density=compact
-index.html?slide=4&notes=1            # decks
+index.html?variant=dense&data=worst&motion=slow
 ```
+
+| Parameter | Page markup | Effect |
+|---|---|---|
+| `state` | `[data-state-view="<id>"]` | Shows that state; the first is the default |
+| `variant` | `[data-variant-view="<id>"]` | Shows that direction of an exploration; state views may repeat inside each variant |
+| `data` | `<html data-fixtures="demo worst ...">` | Sets `data-fixture` on the root and reports the set in the `pfui:params` event, so the page can read `window.FIXTURES[set]` |
+| `motion` | none | `slow` plays CSS and Web Animations at quarter speed (script-driven frames are not affected); `reduce` sets `data-motion="reduce"`, which the starter styles treat like the reduced-motion preference |
+| `theme`, `density`, `platform` | none | Set the matching root attribute |
+
+Switching is instant by design: review chrome never animates the thing under
+review.
 
 The harness is one toolbar over the page. At width **Fit** the prototype fills
 the window with no frame; a fixed width (360-1920) shows it as a device. Use
@@ -68,8 +87,10 @@ the prototype directly: the harness follows the state and page it moves to.
 The state picker (`/` or Ctrl+K) filters by name and groups long lists by the
 prefix before the first hyphen, so name states `<screen>-<condition>`; `[` and
 `]` step, `t` cycles theme, `s` toggles **Sheet**, which tiles every state at
-390 and 1280px (decks two slides per row), loads tiles as they scroll into view
-and opens a tile on click. Capture DOM content per state URL, never from the
+390 and 1280px, loads tiles as they scroll into view and opens a tile on click.
+A page with variants gets a **Variant** switch (`1`-`9`); a page that declares
+data sets gets a **Data** select (`d` cycles); **Motion** (`m`) switches full,
+slow and reduced; **Replay** (`r`) reloads the preview so entrances play again. Capture DOM content per state URL, never from the
 harness page itself. `serve` blocks until stopped: start it as a background process (or
 in another terminal), report its URL, and stop it (Ctrl+C or the host's stop
 command) when the review ends.
@@ -154,8 +175,8 @@ Per-deliverable settings read by `lint`, `check`, `status` and `serve`:
 }
 ```
 
-`platform`: web, desktop, ios, android (sets target sizes). `medium`: ui, site,
-deck, doc, email (sets type minimums and email rules).
+`platform`: web, desktop, ios, android (sets target sizes). `medium`: ui or
+site.
 
 ## Design lint rules
 
@@ -165,15 +186,21 @@ deck, doc, email (sets type minimums and email rules).
 |---|---|
 | Document and semantics | html-lang, doc-title, viewport-zoom, viewport-missing, missing-main, heading-skip, duplicate-id, aria-reference |
 | Names and labels | control-name, field-label, img-alt, ambiguous-link |
+| Native controls | default-control |
 | Keyboard and focus | positive-tabindex, static-click, outline-removed, no-focus-style, hover-only |
-| Visual system | raw-color, font-size-scale, font-size-min, font-family-count, font-size-px, radius-scale, shadow-scale, z-index-scale, spacing-grid, important-overuse |
+| Visual system | raw-color, raw-scale, font-size-scale, font-size-min, font-family-count, font-size-px, radius-scale, shadow-scale, z-index-scale, spacing-grid, important-overuse |
 | Contrast and themes | low-contrast, color-scheme |
-| Motion | reduced-motion, transition-all, autoplay-media |
+| Motion | reduced-motion, transition-all, ease-in, scale-zero, motion-duration, layout-animation, hover-motion, autoplay-media |
 | Targets | touch-target (24px web/desktop, 44 iOS, 48 Android) |
 | Content hygiene | placeholder-text, filler-copy, emoji-icon, gradient-text, inline-style |
 | Assets | missing-asset, remote-asset |
 | Data | table-header |
-| Email medium | email-script, email-external-css, email-layout, email-position, email-width |
+
+The motion rules catch what a file can show: an `ease-in` keyword or an
+ease-in shaped `cubic-bezier`, `scale(0)` anywhere including keyframes, finite
+non-linear durations over 500ms, transitions on layout properties and hover
+transforms outside `@media (hover: hover)`. Whether something should animate at
+all, and how it feels, is review work ([motion](motion.md)).
 
 Disable rules or change severities in `pfui.json` rather than suppressing them
 inline: HTML comments are part of the rendered content contract.
@@ -211,8 +238,7 @@ pfui.py gate implementation-gate --repo . --project-dir designs/<name> --asset-p
   `design-review.json`, and the matching `ui-contract.json` surface `status`
   set to `approved` (`implemented` after it ships).
 - `python <skill>/scripts/bootstrap.py scaffold ...` writes `AGENTS.md`,
-  `README.md` and `docs/product/constraints.md` templates without touching Git
-  history and keeps existing files; it is separate from the destructive
-  `bootstrap init`.
+  `README.md` and `docs/product/constraints.md` templates, keeps existing files
+  and never touches Git.
 
 See [workflow](workflow.md) and [review contract](design-review.md).
