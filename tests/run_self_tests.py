@@ -1877,6 +1877,18 @@ def test_rendered_probe() -> str:
         if browser is None:
             return "Unmeasured-is-not-fine, verify, offline export and compare --fail-over passed. No Chrome or Edge here: the rendered probe and the browser driver were not run."
 
+        # One address first, timed: where a browser is too slow to drive, say so with what it spent its time on.
+        import time
+
+        began = time.monotonic()
+        first = subprocess.run(
+            [PYTHON, str(PFUI), "probe", where, "--page", "index.html", "--states", "ready", "--sizes", "390x844", "--json"],
+            cwd=str(root), env=dict(BASE_ENV, PFUI_CAPTURE_TRACE="1"), text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False, timeout=150,
+        )
+        spent = time.monotonic() - began
+        if first.returncode != 0 or spent > 25:
+            raise AssertionError("One address took %.1fs and exited %d; the driver's own account: %s" % (spent, first.returncode, " | ".join(first.stderr.strip().splitlines()[-30:])))
+
         # A clean starter measures clean.
         clean = json.loads(pfui_cmd("probe", where, "--json", cwd=root, timeout=240).stdout)
         assert_true(clean["findings"] == [] and clean["failed"] == [] and clean["addresses"] >= 10 and clean["complete"] is True, "The starter has nothing to report at either size: %s" % clean["findings"])

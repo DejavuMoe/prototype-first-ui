@@ -21,6 +21,7 @@ import shutil
 import socket
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 from typing import Dict, List, Optional, Tuple
@@ -36,6 +37,16 @@ SETTLE = (
     " setTimeout(function () { done(false); }, 3000);"
     "})"
 )
+
+
+TRACE = os.environ.get("PFUI_CAPTURE_TRACE") == "1"
+STARTED = time.time()
+
+
+def trace(text: str) -> None:
+    """With PFUI_CAPTURE_TRACE=1, say on stderr when each step with the browser ends."""
+    if TRACE:
+        print("capture %6.2fs %s" % (time.time() - STARTED, text), file=sys.stderr, flush=True)
 
 
 class CaptureError(RuntimeError):
@@ -155,7 +166,9 @@ class Browser:
             command.insert(1, "--no-sandbox")
         try:
             self.process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            trace("started %s" % Path(executable).name)
             self.socket = WebSocket(self._endpoint(), timeout)
+            trace("connected")
             target = self.call("Target.createTarget", {"url": "about:blank"}, browser=True)["targetId"]
             self.session = str(self.call("Target.attachToTarget", {"targetId": target, "flatten": True}, browser=True)["sessionId"])
             for domain in ("Page", "Runtime", "Log"):
@@ -200,9 +213,11 @@ class Browser:
             left = deadline - time.time()
             text = self.socket.receive(left) if left > 0 else None
             if text is None:
+                trace("%s: no answer" % method)
                 raise CaptureError("%s got no answer in %ds" % (method, timeout or self.timeout))
             answer = json.loads(text)
             if answer.get("id") == wanted:
+                trace(method)
                 if "error" in answer:
                     raise CaptureError("%s: %s" % (method, answer["error"].get("message", answer["error"])))
                 return answer.get("result", {})
@@ -236,6 +251,7 @@ class Browser:
             raise CaptureError("%s: %s" % (url, result["errorText"]))
         # Moving to another #fragment of the page already open loads nothing, and the browser names no loader for it.
         loaded = "loaderId" not in result or self.wait_event("Page.loadEventFired", self.timeout)
+        trace("load event" if loaded else "no load event")
         if not loaded:
             raise CaptureError("%s did not finish loading in %ds" % (url, self.timeout))
         if settle:
@@ -283,6 +299,7 @@ class Browser:
                 pass
             self.socket.close()
             self.socket = None
+            trace("asked to close")
         if self.process is not None:
             try:
                 self.process.wait(timeout=5)
@@ -292,6 +309,7 @@ class Browser:
                     self.process.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     pass
+            trace("browser gone")
             self.process = None
         # The browser can still hold a file for a moment on Windows; a leftover temp folder is harmless.
         shutil.rmtree(self.profile, ignore_errors=True)
