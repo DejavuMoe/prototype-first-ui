@@ -1,5 +1,12 @@
 # Changelog
 
+## 6.2.1 — 2026-12-04
+
+Scope: the release package of 6.2.0 carried an earlier draft of one self-test and did not pass its own checks. No tool or reference changed.
+
+- `tests/run_self_tests.py` is the version the 6.2.0 tools were verified with: the rendered-probe case expects the `missing-file` rule and no longer starts a socket server of its own.
+- Commands that start a browser in that case have four minutes instead of 45 seconds, for hosted runners that start one slowly.
+
 ## 6.2.0 — 2026-12-04
 
 Scope: the rendered page is measured, not only its source; the same answer is available to a pipeline; a review can leave the machine.

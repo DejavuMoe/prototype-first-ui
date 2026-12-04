@@ -16,7 +16,7 @@ license: MIT
 compatibility: Any file-capable agent. Optional Python 3.9+ (standard library) for checks and scaffolds, Git for product UI gates, and a browser or native runtime for rendered review.
 metadata:
   author: "DejavuMoe"
-  version: "6.2.0"
+  version: "6.2.1"
   standard: "agentskills.io"
 ---
 

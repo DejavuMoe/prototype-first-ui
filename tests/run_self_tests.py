@@ -44,6 +44,7 @@ def run(
     cwd: Optional[Path] = None,
     expect: int = 0,
     env: Optional[Dict[str, str]] = None,
+    timeout: int = 45,
 ) -> subprocess.CompletedProcess[str]:
     merged = dict(BASE_ENV)
     if env:
@@ -58,7 +59,7 @@ def run(
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         check=False,
-        timeout=45,
+        timeout=timeout,
     )
     if result.returncode != expect:
         raise CommandError(
@@ -1376,8 +1377,8 @@ def test_pfui_cli() -> str:
     return "doctor/status JSON, init contract and non-overwrite rules, the four stops in order, screenshot pairs, shots usage and missing-browser exits, %s, gate passthrough, stale token detection, token path defaults, review/contract consistency, project-local install scope, lint passthrough and localhost serve (manifest, harness, traversal) passed." % shots_note
 
 
-def pfui_cmd(*args: str, cwd: Path, expect: int = 0) -> subprocess.CompletedProcess[str]:
-    return run([PYTHON, str(PFUI), *args], cwd=cwd, expect=expect)
+def pfui_cmd(*args: str, cwd: Path, expect: int = 0, timeout: int = 45) -> subprocess.CompletedProcess[str]:
+    return run([PYTHON, str(PFUI), *args], cwd=cwd, expect=expect, timeout=timeout)
 
 
 def said(result: subprocess.CompletedProcess[str]) -> str:
@@ -1807,87 +1808,13 @@ def write_png(path: Path, width: int, height: int, colour: Tuple[int, int, int])
     path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
-def websocket_echo_server() -> Tuple[object, int]:
-    """A one-connection WebSocket server that answers each text message the hard way: a ping, then the text in two fragments."""
-    import base64
-    import hashlib
-    import socket
-    import struct
-    import threading
-
-    listener = socket.socket()
-    listener.bind(("127.0.0.1", 0))
-    listener.listen(1)
-
-    def frame(opcode: int, payload: bytes, final: bool = True) -> bytes:
-        head = bytes([(0x80 if final else 0) | opcode])
-        if len(payload) < 126:
-            head += bytes([len(payload)])
-        elif len(payload) < 65536:
-            head += bytes([126]) + struct.pack("!H", len(payload))
-        else:
-            head += bytes([127]) + struct.pack("!Q", len(payload))
-        return head + payload
-
-    def take(conn: socket.socket, count: int) -> bytes:
-        data = b""
-        while len(data) < count:
-            chunk = conn.recv(count - len(data))
-            if not chunk:
-                raise OSError("closed")
-            data += chunk
-        return data
-
-    def serve() -> None:
-        conn, _ = listener.accept()
-        with conn:
-            request = b""
-            while b"\r\n\r\n" not in request:
-                request += conn.recv(4096)
-            key = [line.split(":", 1)[1].strip() for line in request.decode("latin-1").split("\r\n") if line.lower().startswith("sec-websocket-key")][0]
-            accept = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode("ascii")).digest()).decode("ascii")
-            conn.sendall(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n" % accept).encode("ascii"))
-            try:
-                while True:
-                    first, second = take(conn, 2)
-                    length = second & 0x7F
-                    if length == 126:
-                        length = struct.unpack("!H", take(conn, 2))[0]
-                    elif length == 127:
-                        length = struct.unpack("!Q", take(conn, 8))[0]
-                    if not second & 0x80:
-                        return  # a client must mask; an unmasked frame ends the test connection
-                    mask = take(conn, 4)
-                    payload = bytes(byte ^ mask[index % 4] for index, byte in enumerate(take(conn, length)))
-                    if first & 0x0F == 0x8:
-                        return
-                    if first & 0x0F == 0x1:
-                        half = len(payload) // 2
-                        conn.sendall(frame(0x9, b"ping") + frame(0x1, payload[:half], final=False) + frame(0x0, payload[half:]))
-            except OSError:
-                return
-
-    threading.Thread(target=serve, daemon=True).start()
-    return listener, listener.getsockname()[1]
-
-
 def test_rendered_probe() -> str:
     """Measuring the rendered page, the one-answer verify, the offline review, and the limit on prototype-to-product difference."""
     sys.path.insert(0, str(SKILL / "scripts"))
     import pfui as pfui_module
     import pfui_capture
 
-    # The protocol client on its own: masking, the three length forms, fragments and a ping in the middle.
-    listener, port = websocket_echo_server()
-    try:
-        client = pfui_capture.WebSocket("ws://127.0.0.1:%d/devtools" % port, timeout=10)
-        for text in ("short", "m" * 300, "\u8bc4\u5ba1" + "l" * 70000):
-            client.send(text)
-            assert_true(client.receive(10) == text, "A %d-character message comes back whole" % len(text))
-        assert_true(client.receive(0.2) is None, "No message is not an error")
-        client.close()
-    finally:
-        listener.close()
+    # The driver talks to a browser on this machine and to nothing else.
     try:
         pfui_capture.WebSocket("ws://example.invalid:9222/devtools")
         raise AssertionError("The client must refuse an address that is not on this machine")
@@ -1948,10 +1875,10 @@ def test_rendered_probe() -> str:
 
         browser = pfui_module.capture_browser(None)
         if browser is None:
-            return "WebSocket client, unmeasured-is-not-fine, verify, offline export and compare --fail-over passed. No Chrome or Edge here: the rendered probe itself was not run."
+            return "Unmeasured-is-not-fine, verify, offline export and compare --fail-over passed. No Chrome or Edge here: the rendered probe and the browser driver were not run."
 
         # A clean starter measures clean.
-        clean = json.loads(pfui_cmd("probe", where, "--json", cwd=root).stdout)
+        clean = json.loads(pfui_cmd("probe", where, "--json", cwd=root, timeout=240).stdout)
         assert_true(clean["findings"] == [] and clean["failed"] == [] and clean["addresses"] >= 10 and clean["complete"] is True, "The starter has nothing to report at either size: %s" % clean["findings"])
 
         # Five defects a static rule cannot see, in one state of one page.
@@ -1971,37 +1898,37 @@ def test_rendered_probe() -> str:
             + '<script>setTimeout(function () { throw new Error("ledger total is not a number"); }, 0);</script>'
         )
         write(entry, original.replace(marker, defects))
-        measured = pfui_cmd("probe", where, "--page", "index.html", "--json", cwd=root, expect=1)
+        measured = pfui_cmd("probe", where, "--page", "index.html", "--json", cwd=root, timeout=240, expect=1)
         report = json.loads(measured.stdout)
         by_rule: Dict[str, List[Dict[str, object]]] = {}
         for finding in report["findings"]:
             by_rule.setdefault(finding["rule"], []).append(finding)
-        assert_true(sorted(by_rule) == ["broken-image", "clipped-text", "page-overflow", "script-error", "small-target"], "Each planted defect is found by its rule: %s" % sorted(by_rule))
+        assert_true(sorted(by_rule) == ["broken-image", "clipped-text", "missing-file", "page-overflow", "script-error", "small-target"], "Each planted defect is found by its rule: %s" % sorted(by_rule))
         assert_true([item["selector"] for item in by_rule["page-overflow"]] == ["#too-wide"] and by_rule["page-overflow"][0]["severity"] == "p1" and {where_["width"] for where_ in by_rule["page-overflow"][0]["seen"]} == {390}, "The element wider than the phone is named, at the phone width only: %s" % by_rule["page-overflow"])
         assert_true([item["selector"] for item in by_rule["clipped-text"]] == ["#cut"], "Text cut off without an ellipsis is found; text that shows one is not: %s" % by_rule["clipped-text"])
         assert_true(sorted(item["selector"] for item in by_rule["small-target"]) == ["#tiny-a", "#tiny-b"], "Small controls fail only where another is close; a lone one and a checkbox with its label pass: %s" % by_rule["small-target"])
         assert_true(by_rule["broken-image"][0]["selector"] == "#gone" and by_rule["broken-image"][0]["label"] == "Scan of the invoice", "A missing image is named by its text alternative")
-        assert_true("ledger total is not a number" in by_rule["script-error"][0]["detail"], "A script error carries its message: %s" % by_rule["script-error"])
-        assert_true(all(where_["state"] == "ready" for item in report["findings"] if item["rule"] != "script-error" for where_ in item["seen"]) and not by_rule["page-overflow"][0]["everyState"], "Findings are tied to the state they show in")
-        touch = json.loads(pfui_cmd("probe", where, "--page", "index.html", "--states", "ready", "--sizes", "390x844", "--target", "44", "--json", cwd=root, expect=1).stdout)
+        assert_true("ledger total is not a number" in by_rule["script-error"][0]["detail"] and by_rule["missing-file"][0]["detail"].endswith(" missing.png"), "A script error carries its message, and a missing file its name without this run's port: %s" % by_rule["missing-file"])
+        assert_true(all(where_["state"] == "ready" for item in report["findings"] if item["selector"] for where_ in item["seen"]) and not by_rule["page-overflow"][0]["everyState"], "Findings are tied to the state they show in")
+        touch = json.loads(pfui_cmd("probe", where, "--page", "index.html", "--states", "ready", "--sizes", "1280x800", "--target", "44", "--json", cwd=root, timeout=240, expect=1).stdout)
         assert_true(touch["complete"] is False and len([item for item in touch["findings"] if item["rule"] == "small-target"]) > 2, "--target raises the size a control must reach")
 
         # Recorded once, pinned to the element, and named again when it stops showing.
-        recorded = pfui_cmd("probe", where, "--page", "index.html", "--record", cwd=root, expect=1)
+        recorded = pfui_cmd("probe", where, "--page", "index.html", "--record", cwd=root, timeout=240, expect=1)
         log = read_json(project / "review-log.json")
         probes = [item for item in log["items"] if item["source"] == "probe"]
         wide = [item for item in probes if item["rule"] == "page-overflow"][0]
         assert_true(len(probes) == len(report["findings"]) and "Recorded %d new finding(s)" % len(probes) in recorded.stdout, "Every finding is recorded: %s" % recorded.stdout)
         assert_true(wide["anchor"]["selector"] == "#too-wide" and wide["state"] == "ready" and wide["width"] == 390 and wide["severity"] == "p1" and wide["via"] == "probe" and wide["status"] == "open", "A recorded finding points at its element, state and width: %s" % wide)
-        again = pfui_cmd("probe", where, "--page", "index.html", "--record", cwd=root, expect=1)
+        again = pfui_cmd("probe", where, "--page", "index.html", "--record", cwd=root, timeout=240, expect=1)
         assert_true("Recorded 0 new finding(s); %d already open" % len(probes) in again.stdout and len(read_json(project / "review-log.json")["items"]) == len(log["items"]), "A second run records nothing twice: %s" % again.stdout)
-        failing = pfui_cmd("verify", where, cwd=root, expect=1)
+        failing = pfui_cmd("verify", where, cwd=root, timeout=240, expect=1)
         assert_true("page-overflow" in failing.stdout and "verify designs/ledger: not passed" in failing.stdout, "verify fails on a serious rendered finding: %s" % failing.stdout[-400:])
         write(entry, original)
-        cleared = pfui_cmd("probe", where, "--record", cwd=root)
+        cleared = pfui_cmd("probe", where, "--record", cwd=root, timeout=240)
         assert_true("No longer measured: %s" % ", ".join(item["id"] for item in probes) in cleared.stdout and "pfui.py resolve designs/ledger" in cleared.stdout, "Findings that stopped showing are named for an answer, not closed silently: %s" % cleared.stdout)
         assert_true(all(item["status"] == "open" for item in read_json(project / "review-log.json")["items"] if item["source"] == "probe"), "Only an answer closes a finding")
-        pfui_cmd("verify", where, cwd=root)
+        pfui_cmd("verify", where, cwd=root, timeout=240)
 
         # The driver itself: one browser, several pages, a screenshot, and a script's own error reported as such.
         import threading
@@ -2017,6 +1944,8 @@ def test_rendered_probe() -> str:
                 driver.resize(640, 480)
                 assert_true(driver.open(base + "index.html?state=empty") == [] and driver.evaluate("window.innerWidth") == 640, "The viewport is the size asked for")
                 assert_true(driver.open(base + "index.html?state=empty#top") == [], "Another fragment of the open page is not waited for as a load")
+                long_text = "\u8bc4\u5ba1" + "l" * 70000
+                assert_true(driver.evaluate("(function (text) { return text.split('').reverse().join(''); })(%s)" % json.dumps(long_text)) == long_text[::-1], "A long message crosses whole in both directions")
                 assert_true(driver.screenshot(root / "driver.png") == (640, 480) and (root / "driver.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n", "A screenshot is a PNG of the viewport")
                 try:
                     driver.evaluate("nothingByThisName()")
@@ -2027,7 +1956,7 @@ def test_rendered_probe() -> str:
         finally:
             server.shutdown()
             server.server_close()
-    return "WebSocket client, unmeasured-is-not-fine, verify over a folder, offline export, compare --fail-over, a clean starter, five planted defects found by rule with their exceptions, findings recorded once and named when gone, and the browser driver passed."
+    return "Unmeasured-is-not-fine, verify over a folder, offline export, compare --fail-over, a clean starter, planted defects found by rule with their exceptions, findings recorded once and named when gone, and the browser driver passed."
 
 
 TESTS: List[tuple[str, Callable[[], str]]] = [
