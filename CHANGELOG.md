@@ -2,10 +2,12 @@
 
 ## 6.2.1 — 2026-12-04
 
-Scope: the release package of 6.2.0 carried an earlier draft of one self-test and did not pass its own checks; `probe` was slow where a headless browser draws no frames.
+Scope: the release package of 6.2.0 carried an earlier draft of one self-test and did not pass its own checks; commands that start the local server were slow on macOS.
 
 - `tests/run_self_tests.py` is the version the 6.2.0 tools were verified with: the rendered-probe case expects the `missing-file` rule and no longer starts a socket server of its own.
-- `probe` waited three seconds per address on browsers that draw no frame while headless (seen on macOS); it now waits for two frames for at most 0.2 seconds.
+- The local server no longer asks the resolver for this machine's own name when it binds. On macOS that could hold up every `serve`, `shots`, `submit` and `probe` for half a minute.
+- `probe` waits for two frames for at most 0.2 seconds, where it could wait three seconds on a browser that draws none while headless.
+- `PFUI_CAPTURE_TRACE=1` makes `probe` say on stderr when each step with the browser ends.
 - Commands that start a browser in that case have four minutes instead of 45 seconds, for hosted runners that start one slowly.
 
 ## 6.2.0 — 2026-12-04

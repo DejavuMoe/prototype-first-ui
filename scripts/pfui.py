@@ -1517,12 +1517,15 @@ def probe_project(project: Path, args: argparse.Namespace) -> Tuple[Optional[Dic
         errors.append("%d addresses is more than one run opens (%d); narrow it with --page, --states, --data, --themes or --sizes" % (len(addresses), MAX_SHOTS))
     if errors:
         return None, sorted(set(errors)), 2
+    pfui_capture.trace("%d addresses listed" % len(addresses))
     browser_path = capture_browser(args.browser)
     if browser_path is None:
         return None, ["no file at %s" % args.browser if args.browser else "no Chrome or Edge found"], 3
+    pfui_capture.trace("browser found")
     bound = pfui_serve.serve_folder(project, 0, writable=False)
     if bound is None:
         return None, ["could not bind 127.0.0.1"], 3
+    pfui_capture.trace("server bound")
     server = bound[0]
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = "http://127.0.0.1:%d/" % server.server_address[1]

@@ -29,6 +29,7 @@ from pathlib import Path
 import queue
 import re
 import secrets
+import socketserver
 import threading
 import time
 from typing import Dict, List, Optional, Set, Tuple
@@ -489,6 +490,18 @@ class ReviewHandler(http.server.SimpleHTTPRequestHandler):
         return {"approved": approved, "refused": refused}
 
 
+class LocalServer(http.server.ThreadingHTTPServer):
+    """The standard server, minus the look-up of this machine's own name.
+
+    HTTPServer asks the resolver for the host's full name when it binds, only to fill in a field
+    nothing here reads. On macOS that question can take half a minute to go unanswered.
+    """
+
+    def server_bind(self) -> None:
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[0], self.server_address[1]
+
+
 def serve_folder(root: Path, port: int = 0, *, writable: bool = True, verbose: bool = False, fallback: bool = True) -> Optional[Tuple[http.server.ThreadingHTTPServer, Session]]:
     """Bind the preview server on 127.0.0.1; None when no port can be bound."""
     session = Session(root, writable=writable, verbose=verbose)
@@ -499,7 +512,7 @@ def serve_folder(root: Path, port: int = 0, *, writable: bool = True, verbose: b
 
     for candidate in ((port, 0) if fallback and port else (port,)):
         try:
-            server = http.server.ThreadingHTTPServer(("127.0.0.1", candidate), build)  # type: ignore[arg-type]
+            server = LocalServer(("127.0.0.1", candidate), build)  # type: ignore[arg-type]
         except OSError:
             continue
         server.daemon_threads = True
