@@ -18,7 +18,7 @@ against Jane Doe, twelve members and a filled-in profile has not been tested.
 4. **Do not stop at long text.** The breaks that ship are the one-letter name,
    the missing avatar, the count of exactly one, the empty list, the translated
    badge.
-5. **Review-only.** Data switches live in the review harness or a development
+5. **Review-only.** Data switches live in the review workbench or a development
    route. They never ship, and fixtures stay synthetic with reserved domains
    (`example.com`, `.test`).
 6. **In a prototype, fix what breaks before presenting. In production code,

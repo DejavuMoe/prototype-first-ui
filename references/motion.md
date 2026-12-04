@@ -324,7 +324,7 @@ dips (both layers partly transparent at once, so the background shows through);
 something lingers after its container has gone; a jump at the first or last
 frame; the final frame differs from the resting state.
 
-1. Play it at quarter speed (`?motion=slow` in the review harness, or the
+1. Play it at quarter speed (`?motion=slow`, or Motion in the review workbench, or the
    browser's animation inspector): colours crossfade as one object, nothing
    starts or stops abruptly, the origin is right, properties stay in sync.
 2. Step through coordinated sequences frame by frame; a wave and a queue look

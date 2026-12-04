@@ -1,10 +1,13 @@
 # Project-owned review contract
 
 `design-review.json` belongs to this skill's project workflow. It needs no
-external recorder or editor. Start with
-[the template](../assets/design-review.template.json), edit statuses with
-normal file tools, record approvals with `pfui.py approve`, and preserve
-unrelated records.
+external recorder or editor. `pfui.py init` writes it, `pfui.py submit` moves
+files to `needs-review`, and the user's decision is recorded by the review
+workbench or, when they gave it in conversation, by `pfui.py approve` and
+`pfui.py revise`. Beside it, `review-log.json` keeps every round as it was
+presented, the comments and the decisions
+([review rounds](tooling.md#review-rounds)); the tools write both, and
+neither is edited by hand.
 
 ```json
 {
@@ -36,7 +39,12 @@ pfui.py approve designs/<name> --asset index.html --evidence "<their words>"
 version reviewed. Do not copy sensitive chat history or invent a receipt; a
 nonempty string is only a structural check, not proof that the user said it.
 The command accepts a file only from `needs-review`, and writes nothing when it
-refuses. On success the record reads:
+refuses. It also refuses while a comment of the user's on that file is open,
+when the file changed after the round that presented it, and for a screen
+while the language (`system.html`) is not approved. An approval given in the
+workbench records the same thing, with evidence that names the round and the
+time (`Approved in the review workbench, round 3 on 2026-12-04 09:12 UTC:
+<their words>`). On success the record reads:
 
 ```json
 {
@@ -63,8 +71,12 @@ approval as `current`, `changed` or `missing` (recorded before fingerprints
 existed), and `pfui.py check` warns about a changed one, as an error with
 `--final`.
 
-A revision returns to `needs-review` and clears `approvalEvidence`; the next
-approval writes a new fingerprint. Additions to the spec page are approved with
+A revision is presented again with `pfui.py submit`, which returns the file
+to `needs-review` and clears `approvalEvidence`; the next approval writes a
+new fingerprint. A project raised to `strict` after an approval keeps it: the
+fingerprint goes on covering the files the page loads, and the implementation
+gate asks for one `pfui.py approve` to re-fingerprint against the contract's
+file list. Additions to the spec page are approved with
 the screen that needs them. Revocation sets `changes-requested`. A preview,
 successful check, or praise with requested changes is not approval. Keep
 historical versions in Git or separate asset paths, not duplicate records for

@@ -21,7 +21,10 @@ python <skill>/scripts/pfui.py approve designs/<project> \
   --asset <approved-file> --evidence "<the user's words, or a reference to them>"
 ```
 
-   It refuses a file that is not `needs-review`, a missing `--evidence`, and
+   An approval the user gives in the review workbench is recorded there and
+   needs no command; this one is for an approval given in conversation. It
+   refuses a file that is not `needs-review`, a missing `--evidence`, a file
+   with an open comment of the user's or changed since it was presented, and
    a contract, content inventory or source register that is not ready for
    implementation; a refusal writes nothing. Otherwise it sets the file to
    `approved` in `design-review.json`, moves the matching `ui-contract.json`
@@ -41,7 +44,7 @@ design: approve <workflow>
 
 ```bash
 python <skill>/scripts/pfui.py gate implementation-gate \
-  --project-dir designs/<project> --asset-path <approved-file>
+  designs/<project> --asset <approved-file>
 ```
 
 The gate compares the files on disk with the fingerprint, so it holds through

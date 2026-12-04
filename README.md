@@ -3,11 +3,9 @@
 [中文](README.zh-CN.md)
 
 A skill for general-purpose AI agents that helps a product arrive at an
-interface that is good to use and has taste. It is not a style pack. It reasons
-from a handful of first principles (attention is scarce, frequency decides, an
-interface is a conversation, design for real content, the platform already
-solved it, taste is deciding, only what was verified is true) and proves the
-result on a rendered prototype before it reaches production.
+interface that is good to use and has taste. It is not a style pack: it reasons
+from how people perceive and act, and proves the result on a rendered prototype
+before it reaches production.
 
 It stays with a product for its whole life:
 
@@ -44,8 +42,8 @@ product ─ audit ─ adopt ┘     │          │                            
   short playbooks; each says what the agent owns, the steps, a done condition
   that can be checked, and what to report. `pfui.py status` tells a fresh
   session which one it is in.
-- **Seven first principles** that every rule derives from, so the agent can
-  reason about a case no rule covers.
+- **Seven principles** behind the rules, so the agent can reason about a case
+  no rule covers.
 - **Four stops for a new product or a redesign**: a confirmed brief, two or
   three real directions to choose from, a frozen design language (a live spec
   page plus one finished screen), then the screens. `pfui.py check` reports work
@@ -100,10 +98,15 @@ product ─ audit ─ adopt ┘     │          │                            
   declared contrast pairs (116 checks) that all pass, components in cascade
   layers with press feedback, motion tokens, a reduced-motion floor and touch
   defaults, and a live gallery; scaffolds for app and site prototypes.
-- **Tools** (`scripts/pfui.py`): environment doctor, status, scaffolding, a
-  localhost review harness, a one-command check, a 48-rule design lint, side-by-side comparison of
-  prototype and production screenshots, and a
-  token pipeline from one source to CSS, iOS, Android and Flutter.
+- **A review workbench** on localhost, in English and Chinese: every project
+  and whose move it is, each round with what changed since the last one as
+  old and new screenshots side by side, every state at phone and desktop
+  width, comments pinned to the element they are about, and the approve and
+  request-changes decisions, recorded with the files they cover.
+- **Tools** (`scripts/pfui.py`): environment doctor, status, scaffolding,
+  review rounds, a one-command check, a 48-rule design lint, side-by-side
+  comparison of prototype and production screenshots, and a token pipeline
+  from one source to CSS, iOS, Android and Flutter.
 - **Governance**: content firewall (the brief never becomes UI copy), a gate
   with two lanes (design changes need an approved prototype; defect repairs may
   go straight to production), untrusted-media policy and sanitized fixtures.
@@ -117,13 +120,15 @@ S=.agents/skills/prototype-first-ui/scripts
 python $S/pfui.py doctor                                   # what can this machine verify?
 python $S/pfui.py init system --name "Harbor"              # tokens, components, gallery
 python $S/pfui.py init app --name "Orders" --platform ios  # prototype shell: states, data sets, motion tokens, spec page
-python $S/pfui.py serve designs                            # http://127.0.0.1:8765/__pfui/review.html
+python $S/pfui.py serve designs --open                     # the review workbench, http://127.0.0.1:8765/__pfui/
 python $S/pfui.py check                                    # records, tokens, contrast, lint
 ```
 
-The review harness shows any page at every state, variant, data set, theme,
-platform and width, plays motion at quarter speed or reduced, and replays
-entrances:
+The agent presents its work in rounds (`pfui.py submit`), and you review in
+the workbench: switch state, variant, data set, theme, platform and width,
+play motion at quarter speed or reduced, see what changed since the last
+round, click an element to comment on it, then approve or ask for changes.
+Every state also has a plain address:
 
 ```text
 index.html?state=empty&theme=dark&platform=ios
@@ -166,12 +171,17 @@ commits.
 | `pfui.py doctor` | Git, browsers, automation, detected stack (frameworks, component and motion libraries), token sources |
 | `pfui.py status` | Deliverables, review states, who acts next and the next command |
 | `pfui.py init system\|app\|site` | Starter system or prototype shell; copy left as `{{slot}}` decisions |
-| `pfui.py serve` | Localhost preview plus a review harness: states, variants, data sets, themes, platforms, widths, slow and reduced motion, Sheet view |
+| `pfui.py serve` | Localhost preview plus the review workbench: projects, rounds, changes between rounds, every state, pinned comments, decisions |
+| `pfui.py stop`, `submit`, `feedback`, `resolve` | The agent's side of a review: record the brief and direction, present a round, read comments, answer them |
+| `pfui.py rigor`, `screen`, `migrate` | How much process a project carries (`sketch`, `standard`, `strict`); add screens; upgrade 5.x records |
+| `pfui.py calibrate`, `brand` | Six either/or taste questions with the answers kept; the accent and voice decisions |
 | `pfui.py check [--final]` | Review records, UI contracts, sources, content inventory, token contrast, lint |
-| `pfui.py tokens check\|build\|ramp\|contrast` | DTCG tokens to CSS, iOS asset catalog and Swift, Android resources, Flutter |
+| `pfui.py tokens check\|build\|ramp\|contrast\|accent\|sync` | DTCG tokens to CSS, iOS asset catalog and Swift, Android resources, Flutter; re-colour the accent; refresh a project's copy of the styles |
 | `pfui.py lint` | Names, focus, contrast, targets, type and color discipline, motion craft (ease-in, scale(0), long durations, layout transitions, ungated hover), placeholders, assets |
 | `pfui.py shots` | Screenshots of every state, size, theme and data set with a local Chrome or Edge, plus contact sheets |
-| `pfui.py approve` | Records the user's approval and fingerprints the files it covers |
+| `pfui.py probe`, `verify` | Measure every rendered state (sideways scroll, cut-off text, crowded small controls, missing images and files, script errors) and name the element; `check` plus `probe` as one exit code, with CI templates for Woodpecker and GitHub Actions |
+| `pfui.py export` | The review as a folder that opens without a server, read-only, to send or archive |
+| `pfui.py approve`, `revise` | Record a decision the user gave in conversation; approval fingerprints the files it covers |
 | `pfui.py content`, `pfui.py gate` | Rendered-copy inventory and product UI gates |
 
 Full reference: [tooling](references/tooling.md).

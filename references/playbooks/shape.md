@@ -25,8 +25,11 @@ Enter when: an idea has no defined interface. Production edits: none.
    - the direction as checkable promises
      ([decide every axis](../design-quality.md#decide-every-axis));
    - open questions.
-4. Stop for confirmation. Record the user's words in `pfui.json`
-   (`stops.brief`).
+4. Write it into the project's `brief.md` (`pfui.py init` creates it from a
+   template; delete a section that does not apply) and stop for confirmation.
+   The user confirms in the review workbench, or tells you, and then you
+   record their words: `pfui.py stop designs/<project> brief --evidence
+   "<their words>"`.
 
 ## Done when
 

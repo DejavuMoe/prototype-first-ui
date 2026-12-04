@@ -18,10 +18,17 @@ edits: none.
 3. Render both and check them: `pfui.py shots designs/<project>` for the key
    screen, `--page system.html` for the spec page, then
    `pfui.py check designs/<project>`.
-4. Set both to `needs-review`, present the two together and stop.
-5. When the user approves the language, record it:
+   Settle the accent colour and the voice with the user first (`pfui.py
+   brand designs/<project>` shows what is open; `pfui.py tokens accent` and
+   `pfui.py tokens sync` apply a colour).
+4. Present the two together and stop: `pfui.py submit designs/<project>
+   --asset system.html --asset index.html --note "..." --question "..."`.
+   It sets both to `needs-review` and records the round.
+5. Answer what the user comments (`pfui.py feedback`, then `pfui.py resolve`)
+   and submit again until they approve the language. They approve in the
+   review workbench; if they approve in conversation instead, record it:
    `pfui.py approve designs/<project> --asset system.html --evidence
-   "<their words>"`, and commit the design.
+   "<their words>"`. Commit the design.
 
 From here the remaining screens use only what the page holds. A screen that
 needs something new adds it to the page in the same change and names it in the

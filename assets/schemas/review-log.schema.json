@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "review-log.json",
+  "description": "What happened in review: each round presented to the user, every comment with its answer, and a timeline. Written by `pfui.py submit`, `comment`, `resolve`, `revise`, `approve` and `stop`, and by the review workbench.",
+  "type": "object",
+  "required": ["schemaVersion", "rounds", "items"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "rounds": {"type": "array", "items": {"$ref": "#/$defs/round"}},
+    "items": {"type": "array", "items": {"$ref": "#/$defs/item"}},
+    "events": {"type": "array", "items": {"$ref": "#/$defs/event"}}
+  },
+  "$defs": {
+    "text": {"type": "string", "minLength": 1},
+    "optionalText": {"type": ["string", "null"]},
+    "round": {
+      "type": "object",
+      "required": ["n", "assets", "submittedAt"],
+      "properties": {
+        "n": {"type": "integer", "minimum": 1},
+        "assets": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/text"}},
+        "submittedAt": {"$ref": "#/$defs/text"},
+        "note": {"$ref": "#/$defs/optionalText", "description": "What the agent built or changed, and what it asks the user to look at."},
+        "questions": {"type": "array", "items": {"$ref": "#/$defs/text"}, "description": "Decisions only the user can make."},
+        "fingerprints": {"type": "object", "description": "Per reviewed file, the content hashes of what was presented."},
+        "changes": {
+          "anyOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "properties": {
+                "since": {"type": "integer", "minimum": 1},
+                "files": {
+                  "type": "object",
+                  "properties": {
+                    "changed": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+                    "added": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+                    "removed": {"type": "array", "items": {"$ref": "#/$defs/text"}}
+                  }
+                },
+                "shots": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["file"],
+                    "properties": {
+                      "file": {"$ref": "#/$defs/text"},
+                      "change": {"enum": ["changed", "added", "removed", "same", "unmeasured"]},
+                      "share": {"type": ["number", "null"], "description": "Percent of pixels that differ from the same state in the round before."},
+                      "pixels": {"type": ["integer", "null"]}
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "shots": {
+          "anyOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "required": ["dir", "files"],
+              "properties": {
+                "dir": {"$ref": "#/$defs/text", "description": "Folder of the screenshots, relative to the project."},
+                "files": {"type": "array", "items": {"type": "object", "required": ["file"]}},
+                "failed": {"type": "array", "items": {"type": "object", "required": ["file"]}},
+                "dropped": {"type": "integer", "minimum": 0, "description": "Combinations left out because the round had more than one capture takes."}
+              }
+            }
+          ]
+        },
+        "decisions": {
+          "type": "object",
+          "description": "Per reviewed file, the user's decision on this round.",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["status", "at"],
+            "properties": {
+              "status": {"enum": ["approved", "changes-requested"]},
+              "at": {"$ref": "#/$defs/text"},
+              "via": {"enum": ["cli", "workbench"]},
+              "words": {"$ref": "#/$defs/optionalText"}
+            }
+          }
+        }
+      }
+    },
+    "item": {
+      "type": "object",
+      "required": ["id", "source", "text", "status"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^c[0-9]+$"},
+        "source": {"enum": ["reviewer", "agent", "probe"], "description": "reviewer: a person's comment. agent: a finding the agent recorded. probe: a measurement of the rendered page."},
+        "round": {"type": ["integer", "null"]},
+        "at": {"$ref": "#/$defs/text"},
+        "via": {"enum": ["cli", "workbench", "probe"]},
+        "page": {"$ref": "#/$defs/optionalText", "description": "The reviewed file the comment is about, relative to the project; null for the round as a whole."},
+        "state": {"$ref": "#/$defs/optionalText"},
+        "variant": {"$ref": "#/$defs/optionalText"},
+        "data": {"$ref": "#/$defs/optionalText"},
+        "theme": {"$ref": "#/$defs/optionalText"},
+        "width": {"type": ["integer", "null"]},
+        "anchor": {
+          "anyOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "properties": {
+                "selector": {"$ref": "#/$defs/optionalText"},
+                "label": {"$ref": "#/$defs/optionalText"},
+                "rect": {"type": "array", "items": {"type": "number"}},
+                "point": {"type": "array", "items": {"type": "number"}},
+                "viewport": {"type": "array", "items": {"type": "number"}}
+              }
+            }
+          ]
+        },
+        "rule": {"$ref": "#/$defs/optionalText", "description": "For a probe: the measurement that produced it."},
+        "text": {"$ref": "#/$defs/text"},
+        "severity": {"enum": ["p0", "p1", "p2", "p3", null]},
+        "status": {"enum": ["open", "addressed", "declined", "closed"]},
+        "reply": {"$ref": "#/$defs/optionalText", "description": "The agent's answer: what changed, or why nothing did."},
+        "repliedAt": {"$ref": "#/$defs/optionalText"},
+        "closedAt": {"$ref": "#/$defs/optionalText"}
+      }
+    },
+    "event": {
+      "type": "object",
+      "required": ["at", "type"],
+      "properties": {
+        "at": {"$ref": "#/$defs/text"},
+        "type": {"enum": ["created", "stop", "submitted", "changes-requested", "approved", "rigor", "screen", "migrated", "calibrated", "brand", "retired", "synced"]},
+        "via": {"enum": ["cli", "workbench"]},
+        "round": {"type": ["integer", "null"]},
+        "asset": {"$ref": "#/$defs/optionalText"},
+        "text": {"$ref": "#/$defs/optionalText"}
+      }
+    }
+  }
+}

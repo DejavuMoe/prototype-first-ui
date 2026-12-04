@@ -1,0 +1,26 @@
+# Design checks for Woodpecker CI. Copy to .woodpecker/designs.yaml.
+#
+# Runs when a push or pull request touches designs/. It fails when a static
+# check fails, or when a rendered page scrolls sideways, loses an image or
+# raises a script error. Nobody's approval is given or changed here.
+#
+# PFUI is where this repository keeps the skill. Commit the skill folder, or
+# add a step before this one that fetches it.
+
+when:
+  - event: [push, pull_request]
+    path:
+      include: ['designs/**']
+
+steps:
+  - name: verify-designs
+    image: python:3.12-slim
+    environment:
+      PFUI: .claude/skills/prototype-first-ui/scripts/pfui.py
+      PYTHONUTF8: '1'
+    commands:
+      # The browser measures the rendered pages; the fonts keep CJK text from rendering as boxes.
+      - apt-get update -qq
+      - apt-get install -y -qq --no-install-recommends chromium fonts-noto-cjk > /dev/null
+      # A container runs as root, where the browser's own sandbox cannot start.
+      - python -B "$PFUI" verify designs --no-sandbox

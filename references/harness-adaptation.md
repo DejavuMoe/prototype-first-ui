@@ -47,7 +47,7 @@ result.
 | Ask a focused question | Native question tool or one concise chat question |
 | Read, write, search | Filesystem tools, IDE tools or shell |
 | Preview | `pfui.py serve`, the project's dev server, a built-in browser, IDE preview |
-| Every state at once | `pfui.py serve` review harness, Sheet view; or one screenshot per state URL |
+| Every state at once | `pfui.py serve` review workbench, All states view; or one screenshot per state URL |
 | Screenshot | Browser screenshot, OS capture, simulator capture or native vision |
 | DOM capture | Evaluate `scripts/collect_dom_content.js` on each state URL |
 | Accessibility check | Accessibility tree, Playwright with axe, platform inspectors, VoiceOver, TalkBack, NVDA, Narrator |

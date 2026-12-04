@@ -1,0 +1,38 @@
+# Design checks for GitHub Actions. Copy to .github/workflows/designs.yml.
+#
+# Runs when a push or pull request touches designs/. It fails when a static
+# check fails, or when a rendered page scrolls sideways, loses an image or
+# raises a script error. Nobody's approval is given or changed here.
+#
+# PFUI is where this repository keeps the skill. Commit the skill folder, or
+# add a step before the last one that fetches it.
+
+name: Designs
+
+on:
+  push:
+    paths: ['designs/**']
+  pull_request:
+    paths: ['designs/**']
+
+permissions:
+  contents: read
+
+env:
+  PFUI: .claude/skills/prototype-first-ui/scripts/pfui.py
+  PYTHONUTF8: '1'
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13'
+      # The hosted runner already has Chrome, which measures the rendered pages.
+      - name: Verify the design projects
+        run: python -B "$PFUI" verify designs

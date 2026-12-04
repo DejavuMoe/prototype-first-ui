@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "design-review.json",
+  "description": "The review status of each file a person approves, and what an approval covers. Written by `pfui.py submit`, `revise` and `approve`, and by the review workbench.",
+  "type": "object",
+  "required": ["schemaVersion", "assets"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "assets": {"type": "array", "items": {"$ref": "#/$defs/asset"}}
+  },
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "asset": {
+      "type": "object",
+      "required": ["path", "status"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "status": {"enum": ["draft", "needs-review", "changes-requested", "approved"]},
+        "approvalEvidence": {"type": ["string", "null"], "description": "The user's own words, or the record of their click in the review workbench. null unless approved."},
+        "approvedAt": {"type": ["string", "null"]},
+        "approvedVia": {"enum": ["cli", "workbench", null]},
+        "round": {"type": ["integer", "null"], "minimum": 1},
+        "fingerprint": {
+          "anyOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "required": ["algorithm", "files"],
+              "properties": {
+                "algorithm": {"const": "sha256"},
+                "scope": {"enum": ["loaded"], "description": "loaded: the reviewed file and every local file it loads. Absent on a file mapped by ui-contract.json (its prototype.files decide) and on approvals from before 6.0."},
+                "files": {"type": "object", "additionalProperties": {"$ref": "#/$defs/digest"}},
+                "mapping": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/digest"}]}
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

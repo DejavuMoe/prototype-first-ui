@@ -1,25 +1,42 @@
 #!/usr/bin/env python3
 """prototype-first-ui command line: one entry point for agents and people.
 
-  doctor    What this machine and project can do (browsers, automation, stack).
-  status    Where each deliverable stands, who acts next and the next command.
-  init      Scaffold a design system, app prototype or site prototype.
-  serve     Localhost preview plus a review harness (states x variants x data
-            x widths x themes, slow and reduced motion).
-  shots     Screenshot every state at each size, theme and data set with a
-            local Chrome or Edge, plus contact sheets to read first.
-  compare   Pair prototype and production screenshots and measure the difference.
-  check     Run every applicable check under a path: review records, contracts,
-            sources, content inventory, tokens (with contrast) and design lint.
-  lint      Design lint (see design_lint.py --help).
-  tokens    Design tokens: check | build | ramp | contrast (design_tokens.py).
-  content   Content inventory: seed | static-scan | check (content_audit.py).
-  approve   Record the user's approval of one deliverable and fingerprint the
-            files it covers, so later edits are caught.
-  gate      Workflow gates: review | approval | contract | sources | structure |
-            design-scope | implementation-gate (validate_workflow.py).
-  scaffold  AGENTS.md, README.md and docs/product/constraints.md templates
-            (bootstrap.py).
+  See where things stand
+    doctor    What this machine and project can do (browsers, automation, stack).
+    status    Where each project stands, who acts next and the next command.
+    feedback  The user's comments that still need an answer.
+
+  Start and shape a project
+    init      Scaffold a design system, app prototype or site prototype.
+    rigor     How carefully a project is run: sketch, standard or strict.
+    screen    Add a screen to a project, or list its screens.
+    migrate   Bring the records of a 5.x project to the current ones.
+
+  Review, one command per step
+    stop      Record the user's words confirming the brief or choosing a direction.
+    submit    Present files to the user as a review round.
+    comment   Record a comment the user made in conversation, or a finding.
+    resolve   Answer a comment: what changed, or why nothing did.
+    revise    Record that the user asked for changes.
+    approve   Record the user's approval and fingerprint the files it covers.
+
+  Look and measure
+    serve     Localhost preview with the review workbench: projects, screens,
+              flows, comments on the page, approve and request changes.
+    shots     Screenshot every state at each size, theme and data set with a
+              local Chrome or Edge, plus contact sheets to read first.
+    compare   Pair prototype and production screenshots and measure the difference.
+    check     Every applicable check under a path: records, contracts, sources,
+              content inventory, tokens (with contrast) and design lint.
+
+  Tools behind the checks
+    lint      Design lint (see design_lint.py --help).
+    tokens    Design tokens: check | build | ramp | contrast (design_tokens.py).
+    content   Content inventory: seed | static-scan | check (content_audit.py).
+    gate      Workflow gates: review | approval | contract | sources | structure |
+              design-scope | implementation-gate (validate_workflow.py).
+    scaffold  AGENTS.md, README.md and docs/product/constraints.md templates
+              (bootstrap.py).
 
 Standard library only (Python 3.9+). Nothing here uploads, installs or
 publishes; serve binds to 127.0.0.1 only.
@@ -29,8 +46,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import functools
-import http.server
 import importlib.util
 import json
 import os
@@ -50,13 +65,19 @@ sys.path.insert(0, str(SCRIPTS))
 
 import design_lint  # noqa: E402
 import design_tokens  # noqa: E402
+import pfui_records as records  # noqa: E402
+import pfui_review as review_ops  # noqa: E402
+import pfui_serve  # noqa: E402
+from pfui_review import Refusal  # noqa: E402
 
-IGNORED_DIRS = {".git", "node_modules", "dist", "build", "coverage", "__pycache__", ".cache", ".venv", "venv", "target", ".next", ".nuxt"}
+IGNORED_DIRS = records.IGNORED_DIRS
 KINDS = ("system", "app", "site")
 KIND_MEDIUM = {"system": "ui", "app": "ui", "site": "site"}
 KIND_ENTRY = {"system": "components.html", "app": "index.html", "site": "index.html"}
-SHARED_STYLES = ("tokens.css", "base.css", "params.js")
-SPEC_PAGE = "system.html"
+SHARED_STYLES = ("tokens.css", "base.css", "params.js", "kit.js")
+# Files a design system written before they existed may lack; the starter's copy is used instead.
+OPTIONAL_STYLES = ("kit.js",)
+SPEC_PAGE = records.SPEC_PAGE
 SPEC_TOC = """<div class="nav__section">This product</div>
         <a class="nav__item" href="#language">Language</a>
         <a class="nav__item" href="#patterns">Product patterns</a>"""
@@ -86,11 +107,12 @@ def spec_page(gallery: str, stylesheet: str) -> str:
     """The system gallery re-pointed at a deliverable's own copy of the styles."""
     page = gallery.replace('href="tokens.css"', 'href="styles/tokens.css"')
     page = page.replace('href="base.css">', 'href="styles/base.css">' + chr(10) + '  <link rel="stylesheet" href="%s">' % stylesheet)
-    page = page.replace('src="params.js"', 'src="styles/params.js"')
+    page = page.replace('src="params.js"', 'src="styles/params.js"').replace('src="kit.js"', 'src="styles/kit.js"')
     page = page.replace("<!-- pfui:toc -->", SPEC_TOC)
     page = page.replace("<!-- pfui:language -->", SPEC_LANGUAGE)
     return page.replace("<!-- pfui:patterns -->", SPEC_PATTERNS)
 PASSTHROUGH = {"lint": "design_lint", "tokens": "design_tokens", "content": "content_audit", "gate": "validate_workflow", "scaffold": "bootstrap"}
+PROFILES = ["operational-strict", "marketing-approved", "content-approved", "mixed-approved"]
 
 
 def safe_output() -> None:
@@ -102,16 +124,7 @@ def safe_output() -> None:
 
 
 def skill_version() -> str:
-    try:
-        from validate_skill import parse_frontmatter
-
-        frontmatter, _ = parse_frontmatter((SKILL_ROOT / "SKILL.md").read_text(encoding="utf-8"))
-        metadata = frontmatter.get("metadata")
-        if isinstance(metadata, dict):
-            return str(metadata.get("version", "unknown"))
-    except (OSError, ValueError, ImportError):
-        pass
-    return "unknown"
+    return records.skill_version()
 
 
 def run_quiet(command: Sequence[str], cwd: Optional[Path] = None, timeout: int = 10) -> Optional[str]:
@@ -124,27 +137,17 @@ def run_quiet(command: Sequence[str], cwd: Optional[Path] = None, timeout: int =
     return (result.stdout or result.stderr).strip()
 
 
-def walk_files(root: Path, max_depth: int = 6) -> List[Path]:
-    found: List[Path] = []
-    root = root.resolve()
-    for directory, dirs, files in os.walk(root):
-        current = Path(directory)
-        depth = len(current.relative_to(root).parts)
-        dirs[:] = sorted(name for name in dirs if name not in IGNORED_DIRS and not name.startswith(".") and depth < max_depth)
-        found.extend(current / name for name in sorted(files))
-    return found
+walk_files = records.walk_files
+write_json = records.write_json
+load_json = records.load_json
 
 
-def write_json(path: Path, value: object) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    design_tokens.write_text_lf(path, json.dumps(value, ensure_ascii=False, indent=2) + "\n")
-
-
-def load_json(path: Path) -> Optional[object]:
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
+def refused(refusal: Refusal, heading: str = "Refused; nothing was written:") -> int:
+    """Print why an operation changed nothing, and return its exit code."""
+    print(heading, file=sys.stderr)
+    for reason in refusal.reasons:
+        print("  - %s" % reason, file=sys.stderr)
+    return refusal.code
 
 
 def default_root() -> Path:
@@ -344,67 +347,6 @@ def print_doctor(report: Dict[str, object]) -> None:
 # status
 # --------------------------------------------------------------------------
 
-NEXT_STEP = {
-    "draft": "Finish the draft: render every state, run `pfui.py check {project}`, then mark needs-review and present it.",
-    "needs-review": "Waiting for the user's explicit approval of this exact file (praise or change requests are not approval). Once given: `pfui.py approve {project} --asset {asset} --evidence \"<their words>\"`.",
-    "changes-requested": "Revise, re-render and re-check, then return it to needs-review.",
-}
-APPROVED_NEXT = {
-    "missing": "Approved, but nothing ties the approval to these files. If they are what the user approved, run `pfui.py approve {project} --asset {asset}`; otherwise return it to needs-review.",
-    "changed": "Changed since it was approved, so the approval no longer covers it. Set it back to needs-review, present it again and wait.",
-    "current": "Approved and unchanged.",
-}
-SURFACE_NEXT = {
-    "approved": "Run `pfui.py gate implementation-gate --project-dir {project} --asset-path {asset}`, then implement one slice and set the surface to implemented.",
-    "implemented": "Implemented. Verify against production with `pfui.py compare`; a later change starts in the prototype.",
-    "drift": "Prototype and production disagree. Classify each mismatch (sync) before editing either side.",
-}
-
-
-def approval_state(project: Path, asset: Dict[str, object], contract: object) -> str:
-    """Whether the files on disk are still what an approval covers: current, changed or missing."""
-    import validate_workflow
-
-    fingerprint = asset.get("fingerprint")
-    if fingerprint is None:
-        return "missing"
-    return "changed" if validate_workflow.verify_fingerprint(project, str(asset.get("path")), fingerprint, contract) else "current"
-
-
-def asset_next(project: Path, asset: Dict[str, object], contract: object) -> Dict[str, object]:
-    """One review record as a resume point: who acts next, and on what."""
-    import validate_workflow
-
-    path, status = str(asset.get("path")), str(asset.get("status"))
-    try:
-        shown = project.resolve().relative_to(Path.cwd().resolve()).as_posix()
-    except ValueError:
-        shown = project.resolve().as_posix()
-    names = {"project": shown, "asset": path}
-    entry: Dict[str, object] = {"path": asset.get("path"), "status": status}
-    if status == "approved":
-        state = approval_state(project, asset, contract)
-        entry["approval"] = state
-        steps = [APPROVED_NEXT[state]]
-        surface = validate_workflow.surface_for_asset(contract, path)
-        if state == "current" and surface is not None and surface.get("status") in SURFACE_NEXT:
-            steps.append(SURFACE_NEXT[str(surface["status"])])
-        entry["next"] = " ".join(steps).format(**names)
-    else:
-        entry["next"] = NEXT_STEP.get(status, "Unknown status; fix design-review.json.").format(**names)
-    entry["waitingOn"] = "user" if status == "needs-review" else "agent"
-    return entry
-
-
-def find_projects(root: Path) -> List[Path]:
-    markers = {"design-review.json", "ui-contract.json", "pfui.json"}
-    projects: Set[Path] = set()
-    for path in walk_files(root, max_depth=5):
-        if path.name in markers:
-            projects.add(path.parent)
-    return sorted(projects)
-
-
 def git_info(project: Path) -> Dict[str, object]:
     top = run_quiet(["git", "rev-parse", "--show-toplevel"], cwd=project)
     if not top:
@@ -416,34 +358,8 @@ def git_info(project: Path) -> Dict[str, object]:
 
 def status_report(root: Path) -> Dict[str, object]:
     entries = []
-    for project in find_projects(root):
-        config = load_json(project / "pfui.json")
-        review = load_json(project / "design-review.json")
-        contract = load_json(project / "ui-contract.json")
-        assets = []
-        if isinstance(review, dict) and isinstance(review.get("assets"), list):
-            for asset in review["assets"]:
-                if isinstance(asset, dict):
-                    assets.append(asset_next(project, asset, contract))
-        surfaces = []
-        if isinstance(contract, dict) and isinstance(contract.get("surfaces"), list):
-            for surface in contract["surfaces"]:
-                if isinstance(surface, dict):
-                    surfaces.append({"id": surface.get("id"), "status": surface.get("status")})
-        entry: Dict[str, object] = {
-            "path": project.resolve().relative_to(root.resolve()).as_posix() if project.resolve() != root.resolve() else ".",
-            "kind": config.get("kind") if isinstance(config, dict) else None,
-            "platform": config.get("platform") if isinstance(config, dict) else None,
-            "assets": assets,
-            "surfaces": surfaces,
-            "waitingOn": "user" if any(asset["waitingOn"] == "user" for asset in assets) else "agent",
-            "records": sorted(name for name in ("design-review.json", "ui-contract.json", "content-inventory.json", "design-sources.json", "pfui.json", "tokens.json") if (project / name).exists()),
-        }
-        stops = stop_report(project)
-        if stops is not None:
-            entry["stop"] = stops["stop"]
-            entry["stopNext"] = stops["next"]
-            entry["stopErrors"] = stops["errors"]
+    for project in records.find_projects(root):
+        entry = review_ops.project_status(project, root)
         entry.update(git_info(project))
         entries.append(entry)
     return {"schemaVersion": 1, "root": str(root.resolve()), "projects": entries}
@@ -455,14 +371,20 @@ def print_status(report: Dict[str, object]) -> None:
         print("No design deliverables under %s. Start with `pfui.py init <kind>`." % report["root"])
         return
     for entry in projects:  # type: ignore[union-attr]
-        detail = ", ".join(str(item) for item in (entry.get("kind"), entry.get("platform")) if item)
-        print("%s%s" % (entry["path"], " (%s)" % detail if detail else ""))
+        detail = ", ".join(str(item) for item in (entry.get("kind"), entry.get("platform"), entry.get("rigor")) if item)
+        title = entry["path"] if entry.get("name") in (None, entry["path"]) else "%s  %s" % (entry["path"], entry["name"])
+        print("%s%s" % (title, " (%s)" % detail if detail else ""))
+        for message in entry.get("problems") or []:
+            print("  problem: %s" % message)
         if entry.get("stop"):
             print("  stop: %-12s -> %s" % (entry["stop"], entry["stopNext"]))
             for message in entry.get("stopErrors") or []:
                 print("  ran ahead: %s" % message)
         if entry["assets"]:
             print("  waiting on: %s" % ("the user" if entry["waitingOn"] == "user" else "you"))
+        if entry.get("round"):
+            comments = entry["comments"]
+            print("  round %s: %d comment(s) without an answer, %d answered" % (entry["round"], comments["open"], comments["answered"]))
         for asset in entry["assets"]:
             print("  %-18s %s" % (asset["status"], asset["path"]))
             print("  %-18s -> %s" % ("", asset["next"]))
@@ -495,7 +417,7 @@ def system_source(explicit: Optional[str]) -> Path:
     if explicit:
         return Path(explicit)
     project_system = Path("designs") / "system"
-    if all((project_system / name).is_file() for name in SHARED_STYLES):
+    if all((project_system / name).is_file() for name in SHARED_STYLES if name not in OPTIONAL_STYLES):
         return project_system
     return STARTER / "system"
 
@@ -508,6 +430,13 @@ def cmd_init(args: argparse.Namespace) -> int:
         print("ERROR: --slug must be lowercase letters, digits and hyphens", file=sys.stderr)
         return 2
     dest = Path(args.dest) if args.dest else Path("designs") / slug
+    if args.product and args.rigor not in (None, "strict"):
+        print("ERROR: --product means --rigor strict; pass one of them", file=sys.stderr)
+        return 2
+    rigor = args.rigor or ("strict" if args.product else "standard")
+    if kind == "system" and rigor == "strict":
+        print("ERROR: a design system has no product surface to contract; strict applies to app and site", file=sys.stderr)
+        return 2
     if dest.exists() and any(dest.iterdir()) and not args.force:
         existing = [path.name for path in dest.iterdir()][:8]
         print("ERROR: %s already contains files (%s). Choose another --dest or pass --force to add missing files only." % (dest, ", ".join(existing)), file=sys.stderr)
@@ -545,6 +474,8 @@ def cmd_init(args: argparse.Namespace) -> int:
         origin = system_source(args.system)
         for filename in SHARED_STYLES:
             source = origin / filename
+            if not source.is_file() and filename in OPTIONAL_STYLES:
+                source = STARTER / "system" / filename
             if not source.is_file():
                 print("ERROR: design system file missing: %s" % source, file=sys.stderr)
                 return 1
@@ -557,9 +488,15 @@ def cmd_init(args: argparse.Namespace) -> int:
     else:
         foundations = SKILL_ROOT / "assets" / "foundations.template.md"
         place(foundations, dest / "foundations.md")
+    staged = kind != "system" and rigor != "sketch" and not args.change
+    if kind != "system" and rigor != "sketch":
+        place(SKILL_ROOT / "assets" / "brief.template.md", dest / records.BRIEF_NAME)
 
     entry = KIND_ENTRY[kind]
-    config: Dict[str, object] = {"schemaVersion": 1, "kind": kind, "platform": args.platform, "medium": KIND_MEDIUM[kind], "lint": {"disable": [], "ignore": []}}
+    config: Dict[str, object] = {
+        "schemaVersion": records.CONFIG_VERSION, "name": name, "kind": kind, "platform": args.platform, "medium": KIND_MEDIUM[kind],
+        "rigor": rigor, "lint": {"disable": [], "ignore": []},
+    }
     if kind == "system":
         config["tokens"] = "tokens.json"
     elif origin is not None:
@@ -570,34 +507,30 @@ def cmd_init(args: argparse.Namespace) -> int:
             if origin.resolve() == (STARTER / "system").resolve():
                 origin_label = "prototype-first-ui starter %s" % skill_version()
         config["system"] = {"source": origin_label, "copiedOn": values["DATE"], "files": ["styles/%s" % name for name in SHARED_STYLES]}
-        if not args.change:
+        if staged:
             config["stops"] = {"brief": None, "direction": None}
+            # The starter cannot decide these for a product; `pfui.py brand` records them.
+            config["brand"] = {"accent": None, "voice": None}
+        config["screens"] = [{"id": slug, "page": entry}]
+        config["flows"] = []
     if not (dest / "pfui.json").exists():
         write_json(dest / "pfui.json", config)
         written.append((dest / "pfui.json").as_posix())
-    if not (dest / "design-review.json").exists():
+    else:
+        config = records.load_config(dest) or config
+    if rigor != "sketch" and not (dest / "design-review.json").exists():
         review_assets = [{"path": entry, "status": "draft", "approvalEvidence": None}]
         if (dest / SPEC_PAGE).is_file():
             review_assets.append({"path": SPEC_PAGE, "status": "draft", "approvalEvidence": None})
         write_json(dest / "design-review.json", {"schemaVersion": 1, "assets": review_assets})
         written.append((dest / "design-review.json").as_posix())
-    if args.product and kind in {"app", "site"} and not (dest / "ui-contract.json").exists():
-        profile = args.profile or ("operational-strict" if kind == "app" else "marketing-approved")
-        files = sorted(Path(path).resolve().relative_to(dest.resolve()).as_posix() for path in written + skipped if Path(path).suffix in {".html", ".css", ".js"})
-        contract = {
-            "schemaVersion": 2,
-            "project": {"name": name, "slug": slug, "surfaceType": "operational" if kind == "app" else "marketing"},
-            "content": {"defaultProfile": profile, "inventory": "content-inventory.json", "approvedCopySources": []},
-            "designSources": None,
-            "surfaces": [{
-                "id": slug,
-                "contentProfile": profile,
-                "prototype": {"entry": entry, "assetPath": entry, "files": sorted(set(files)), "states": ["ready", "loading", "empty", "error"] if kind == "app" else ["default"], "stableIds": [slug]},
-                "production": {"routeOrWindow": None, "files": [], "interfaces": [], "tests": []},
-                "status": "prototype",
-            }],
-        }
-        write_json(dest / "ui-contract.json", contract)
+    if rigor != "sketch" and not (dest / records.LOG_NAME).exists():
+        log = records.empty_log()
+        records.add_event(log, "created", via="cli", text="%s, %s" % (kind, rigor))
+        records.save_log(dest, log)
+        written.append((dest / records.LOG_NAME).as_posix())
+    if rigor == "strict" and not (dest / "ui-contract.json").exists():
+        write_json(dest / "ui-contract.json", review_ops.new_contract(dest, config, args.profile, slug))
         written.append((dest / "ui-contract.json").as_posix())
 
     for path in written:
@@ -610,8 +543,15 @@ def cmd_init(args: argparse.Namespace) -> int:
         print("\nStyles copied from: %s" % (origin.as_posix() if origin else "-"))
         if (dest / SPEC_PAGE).is_file():
             print("Spec page: %s shows the language and components these screens are built from; keep it true as they change." % (dest / SPEC_PAGE).as_posix())
-        print("Next: replace every {{slot}} with evidenced or approved content, design the ready state,")
-        print("      preview with `pfui.py serve %s`, then run `pfui.py check %s`." % (dest.as_posix(), dest.as_posix()))
+        if staged:
+            print("Next: write %s and have the user confirm it (`pfui.py stop %s brief --evidence \"...\"`)," % ((dest / records.BRIEF_NAME).as_posix(), dest.as_posix()))
+            print("      then directions, the language and the screens. `pfui.py status %s` names each next step." % dest.as_posix())
+        elif rigor == "sketch":
+            print("Next: replace every {{slot}} and design the screen; preview with `pfui.py serve %s`." % dest.as_posix())
+            print("      A sketch has no review rounds or approval; `pfui.py rigor %s standard` adds them." % dest.as_posix())
+        else:
+            print("Next: replace every {{slot}} with evidenced or approved content, design the ready state,")
+            print("      preview with `pfui.py serve %s`, then present it with `pfui.py submit %s --note \"...\"`." % (dest.as_posix(), dest.as_posix()))
     return 0
 
 
@@ -619,104 +559,7 @@ def cmd_init(args: argparse.Namespace) -> int:
 # serve
 # --------------------------------------------------------------------------
 
-STATE_VIEW = re.compile(r"data-state-view\s*=\s*[\"']([a-z0-9][a-z0-9-]{0,39})[\"']")
-VARIANT_VIEW = re.compile(r"data-variant-view\s*=\s*[\"']([a-z0-9][a-z0-9-]{0,39})[\"']")
-FIXTURE_SETS = re.compile(r"<html\b[^>]*\bdata-fixtures\s*=\s*[\"']([a-z0-9 -]{1,200})[\"']", re.IGNORECASE)
-
-
-def build_manifest(root: Path) -> Dict[str, object]:
-    pages = []
-    contract = load_json(root / "ui-contract.json")
-    contract_states: Dict[str, List[str]] = {}
-    if isinstance(contract, dict):
-        for surface in contract.get("surfaces", []) or []:
-            if isinstance(surface, dict) and isinstance(surface.get("prototype"), dict):
-                prototype = surface["prototype"]
-                if isinstance(prototype.get("entry"), str) and isinstance(prototype.get("states"), list):
-                    contract_states[prototype["entry"]] = [str(state) for state in prototype["states"]]
-    for path in walk_files(root, max_depth=4):
-        if path.suffix.lower() not in {".html", ".htm"} or "screenshots" in path.parts or "exports" in path.parts:
-            continue
-        relative = path.relative_to(root.resolve()).as_posix()
-        text = path.read_text(encoding="utf-8", errors="replace")
-        states: List[str] = []
-        for state in STATE_VIEW.findall(text):
-            if state not in states:
-                states.append(state)
-        variants: List[str] = []
-        for variant in VARIANT_VIEW.findall(text):
-            if variant not in variants:
-                variants.append(variant)
-        declared = FIXTURE_SETS.search(text)
-        fixtures: List[str] = []
-        for name in (declared.group(1).split() if declared else []):
-            if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", name) and name not in fixtures:
-                fixtures.append(name)
-        pages.append({
-            "path": relative,
-            "kind": "page",
-            "states": states or contract_states.get(relative, []),
-            "variants": variants,
-            "fixtures": fixtures,
-        })
-    pages.sort(key=lambda page: (page["path"] not in {"index.html", "components.html", SPEC_PAGE}, page["path"]))
-    return {"schemaVersion": 1, "root": str(root.resolve()), "pages": pages}
-
-
-class ReviewHandler(http.server.SimpleHTTPRequestHandler):
-    internal = {
-        "/__pfui/": SKILL_ROOT / "assets" / "review" / "review.html",
-        "/__pfui/review.html": SKILL_ROOT / "assets" / "review" / "review.html",
-        "/__pfui/system/tokens.css": STARTER / "system" / "tokens.css",
-        "/__pfui/system/base.css": STARTER / "system" / "base.css",
-        "/__pfui/system/params.js": STARTER / "system" / "params.js",
-    }
-    verbose = False
-
-    def end_headers(self) -> None:
-        self.send_header("Cache-Control", "no-store")
-        super().end_headers()
-
-    def log_message(self, format: str, *args: object) -> None:  # noqa: A002 - signature from base class
-        if self.verbose:
-            super().log_message(format, *args)
-
-    def translate_path(self, path: str) -> str:
-        translated = Path(super().translate_path(path)).resolve()
-        root = Path(self.directory).resolve()
-        if translated != root and root not in translated.parents:
-            return str(root / "__outside_root__")
-        return str(translated)
-
-    def _internal(self, head: bool) -> bool:
-        route = unquote(urlsplit(self.path).path)
-        if not route.startswith("/__pfui"):
-            return False
-        if route == "/__pfui/manifest.json":
-            body = json.dumps(build_manifest(Path(self.directory)), ensure_ascii=False).encode("utf-8")
-            content_type = "application/json; charset=utf-8"
-        elif route in self.internal and self.internal[route].is_file():
-            target = self.internal[route]
-            body = target.read_bytes()
-            content_type = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8"}[target.suffix]
-        else:
-            self.send_error(404, "Unknown review resource")
-            return True
-        self.send_response(200)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        if not head:
-            self.wfile.write(body)
-        return True
-
-    def do_GET(self) -> None:  # noqa: N802 - http.server naming
-        if not self._internal(False):
-            super().do_GET()
-
-    def do_HEAD(self) -> None:  # noqa: N802
-        if not self._internal(True):
-            super().do_HEAD()
+build_manifest = pfui_serve.build_manifest
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
@@ -724,31 +567,28 @@ def cmd_serve(args: argparse.Namespace) -> int:
     if not root.is_dir():
         print("ERROR: not a directory: %s" % root, file=sys.stderr)
         return 2
-    ReviewHandler.verbose = args.verbose
-    handler = functools.partial(ReviewHandler, directory=str(root))
-    server: Optional[http.server.ThreadingHTTPServer] = None
-    for port in (args.port, 0):
-        try:
-            server = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler)
-            break
-        except OSError:
-            continue
-    if server is None:
+    bound = pfui_serve.serve_folder(root, args.port, writable=not args.read_only, verbose=args.verbose)
+    if bound is None:
         print("ERROR: could not bind 127.0.0.1", file=sys.stderr)
         return 1
-    port = server.server_address[1]
+    server, session = bound
     manifest = build_manifest(root)
-    print("Serving %s (localhost only)" % root)
-    print("  Preview: http://127.0.0.1:%d/" % port)
-    print("  Review:  http://127.0.0.1:%d/__pfui/review.html" % port)
-    for page in manifest["pages"][:12]:  # type: ignore[index]
-        detail = ", ".join(page["states"]) or "no state views"
-        if page["variants"]:
-            detail += " | variants: %s" % ", ".join(page["variants"])
-        if page["fixtures"]:
-            detail += " | data: %s" % ", ".join(page["fixtures"])
-        print("  %-28s %s" % (page["path"], detail))
-    print("Review URLs: <page>?state=<id>&variant=<id>&data=worst&theme=dark&platform=ios&motion=slow. Stop with Ctrl+C.", flush=True)
+    review_url = "http://127.0.0.1:%d/__pfui/" % session.port
+    print("Serving %s (localhost only%s)" % (root, ", read-only" if args.read_only else ""))
+    print("  Review:  %s" % review_url)
+    print("  Preview: http://127.0.0.1:%d/" % session.port)
+    for project in manifest["projects"][:12]:  # type: ignore[index]
+        waiting = [asset["path"] for asset in project["assets"] if asset["waitingOn"] == "user"]
+        detail = "waiting for the user: %s" % ", ".join(waiting) if waiting else (("at stop: %s" % project["stop"]) if project.get("stop") else "%d screen(s)" % len(project["screens"]))
+        print("  %-28s %s" % (project["path"], detail))
+    loose = [page for page in manifest["pages"] if page["project"] is None]  # type: ignore[union-attr]
+    if loose:
+        print("  %d page(s) outside any project" % len(loose))
+    print("Page URLs: <page>?state=<id>&variant=<id>&data=worst&theme=dark&platform=ios&motion=slow. Stop with Ctrl+C.", flush=True)
+    if args.open:
+        import webbrowser
+
+        webbrowser.open(review_url)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -962,6 +802,89 @@ def sheet_page(sheet: Dict[str, object], folder: Path) -> str:
     )
 
 
+ROUND_SIZES = "390x844,1280x800"
+ROUND_MAX_SHOTS = 96
+
+
+def capture_round(
+    project: Path, number: int, pages: Sequence[str], since: Optional[int], browser_path: Optional[str], sandbox: bool, jobs: int = 4
+) -> Tuple[Optional[Dict[str, object]], Optional[List[Dict[str, object]]], Optional[str]]:
+    """Screenshot what a round presents and measure each state against the round before.
+
+    Returns the round's screenshot record, the change of each screenshot (None when there is no earlier
+    round to compare with) and, when nothing could be captured, the reason.
+    """
+    import concurrent.futures
+    import threading
+
+    browser = capture_browser(browser_path)
+    if browser is None:
+        return None, None, "no Chrome or Edge found" if not browser_path else "no file at %s" % browser_path
+    known = {page["path"]: page for page in build_manifest(project)["pages"]}  # type: ignore[union-attr]
+    defaults = argparse.Namespace(sizes=ROUND_SIZES, states=None, variants=None, data=None, themes=None)
+    shots: List[Dict[str, object]] = []
+    for name in pages:
+        page = known.get(name)
+        if page is None:
+            continue
+        stem = re.sub(r"[^a-z0-9]+", "-", Path(name).with_suffix("").as_posix().lower()).strip("-") or "page"
+        for shot in shot_matrix(page, defaults)[0]:
+            shots.append(dict(shot, page=name, file="%s__%s" % (stem, shot["file"])))
+    dropped = max(0, len(shots) - ROUND_MAX_SHOTS)
+    shots = shots[:ROUND_MAX_SHOTS]
+    if not shots:
+        return None, None, "the round presents no HTML page"
+    folder = "screenshots/rounds/%d" % number
+    out = project / folder
+
+    def still(url: str) -> str:
+        # Motion at rest, so two captures of an unchanged state are the same picture.
+        return "%s%smotion=reduce" % (url, "&" if "?" in url else "?")
+
+    bound = pfui_serve.serve_folder(project.resolve(), 0, writable=False)
+    if bound is None:
+        return None, None, "could not bind 127.0.0.1"
+    server = bound[0]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = "http://127.0.0.1:%d/" % server.server_address[1]
+    out.mkdir(parents=True, exist_ok=True)
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(jobs, len(shots)))) as pool:
+            failures = list(pool.map(lambda shot: headless_shot(browser, base + still(str(shot["url"])), out / str(shot["file"]), int(shot["width"]), int(shot["height"]), sandbox), shots))  # type: ignore[call-overload]
+    finally:
+        server.shutdown()
+        server.server_close()
+    good = [shot for shot, failure in zip(shots, failures) if not failure]
+    failed = [{"file": shot["file"], "error": failure} for shot, failure in zip(shots, failures) if failure]
+    if not good:
+        return None, None, "the browser rendered nothing%s" % ("; in a container or as root, retry with --no-sandbox" if sandbox else "")
+    record: Dict[str, object] = {
+        "dir": folder,
+        "files": [{key: shot[key] for key in ("file", "page", "name", "width", "height", "url")} for shot in good],
+        "failed": failed,
+        "dropped": dropped,
+    }
+    before = project / "screenshots" / "rounds" / str(since) if since else None
+    if before is None or not before.is_dir():
+        return record, None, None
+    earlier = {path.name for path in before.glob("*.png")}
+    changes: List[Dict[str, object]] = []
+    for shot in good:
+        name = str(shot["file"])
+        if name not in earlier:
+            changes.append({"file": name, "change": "added", "share": None})
+            continue
+        measured = pixel_difference(before / name, out / name, 0)
+        if not measured.get("measured"):
+            changes.append({"file": name, "change": "unmeasured", "share": None})
+            continue
+        differs = bool(measured["differentPixels"]) or bool(measured.get("heightDifference"))
+        changes.append({"file": name, "change": "changed" if differs else "same", "share": measured["share"], "pixels": measured["differentPixels"]})
+    taken = {str(shot["file"]) for shot in good}
+    changes.extend({"file": name, "change": "removed", "share": None} for name in sorted(earlier - taken))
+    return record, changes, None
+
+
 def cmd_shots(args: argparse.Namespace) -> int:
     import concurrent.futures
     import tempfile
@@ -1016,7 +939,7 @@ def cmd_shots(args: argparse.Namespace) -> int:
         )
         return 3
     out = Path(args.out) if args.out else root / "screenshots" / side
-    server: Optional[http.server.ThreadingHTTPServer] = None
+    server = None
     if run is not None:
         base = str(run["baseUrl"]).rstrip("/")
         if not reachable(base + "/"):
@@ -1026,7 +949,11 @@ def cmd_shots(args: argparse.Namespace) -> int:
             )
             return 3
     else:
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(ReviewHandler, directory=str(root)))
+        bound = pfui_serve.serve_folder(root, 0, writable=False)
+        if bound is None:
+            print("ERROR: could not bind 127.0.0.1", file=sys.stderr)
+            return 1
+        server = bound[0]
         threading.Thread(target=server.serve_forever, daemon=True).start()
         base = "http://127.0.0.1:%d/" % server.server_address[1]
     out.mkdir(parents=True, exist_ok=True)
@@ -1152,7 +1079,9 @@ def run_check(root: Path, final: bool, strict: bool, platform: Optional[str], me
     from content_audit import validate_inventory
 
     result = CheckResult()
-    files = walk_files(root, max_depth=6)
+    base = root.resolve()
+    # Output folders hold products of a project (screenshots, an exported review), never its records.
+    files = [path for path in walk_files(root, max_depth=6) if not records.OUTPUT_DIRS & set(path.relative_to(base).parts[:-1])]
     by_name: Dict[str, List[Path]] = {}
     for path in files:
         by_name.setdefault(path.name, []).append(path)
@@ -1171,8 +1100,22 @@ def run_check(root: Path, final: bool, strict: bool, platform: Optional[str], me
         errors = validate_workflow.validate_review(data, path.parent)
         stale: List[str] = []
         notes: List[str] = []
+        shown: List[str] = []
         if not errors and isinstance(data, dict):
             contract = load_json(path.parent / "ui-contract.json")
+            if (path.parent / records.LOG_NAME).is_file():
+                try:
+                    log = records.load_log(path.parent)
+                except records.RecordError:
+                    log = None
+                for asset in data.get("assets", []) if log is not None else []:
+                    if asset.get("status") != "needs-review":
+                        continue
+                    number, presented = review_ops.presented_state(path.parent, asset["path"], log, contract)
+                    if presented == "unrecorded":
+                        shown.append("%s is needs-review but no round presented it; present work with `pfui.py submit`, which records what the user is shown" % asset["path"])
+                    elif presented == "changed":
+                        shown.append("%s changed after it was presented in round %s; present the current files with `pfui.py submit`" % (asset["path"], number))
             for asset in data.get("assets", []):
                 if asset.get("status") != "approved":
                     continue
@@ -1185,7 +1128,7 @@ def run_check(root: Path, final: bool, strict: bool, platform: Optional[str], me
                 )
             if stale:
                 notes.append("An approval covers the files as they were. Return a changed file to needs-review and present it again.")
-        result.add("review", label(path), errors + (stale if final else []), [] if final else stale, notes)
+        result.add("review", label(path), errors + (stale if final else []), ([] if final else stale) + shown, notes)
     for path in by_name.get("ui-contract.json", []):
         data = load_json(path)
         if data is None:
@@ -1213,9 +1156,27 @@ def run_check(root: Path, final: bool, strict: bool, platform: Optional[str], me
         else:
             result.add("content", label(path), [], errors + warnings, ["Drafting: inventory gaps are warnings; `check --final` makes them errors."] if errors else [])
     for path in by_name.get("pfui.json", []):
-        stops = stop_report(path.parent)
+        project = path.parent
+        config = load_json(path)
+        if config is None:
+            result.add("project", label(path), ["invalid JSON"])
+            continue
+        config_errors, config_warnings = records.validate_config(project, config)
+        result.add("project", label(path), config_errors, config_warnings, ["rigor: %s" % records.rigor_of(project, config if isinstance(config, dict) else None)])
+        stops = review_ops.stop_report(project)
         if stops is not None:
-            result.add("stops", label(path.parent), stops["errors"], [], ["at stop: %s. %s" % (stops["stop"], stops["next"])])  # type: ignore[arg-type]
+            stop_warnings: List[str] = []
+            if stops["confirmed"]["brief"] and records.brief_state(project)[0] != "written":  # type: ignore[index]
+                stop_warnings.append("the brief is recorded as confirmed, but brief.md is missing or not fully written; the brief is kept in that file")
+            brand = config.get("brand") if isinstance(config, dict) else None
+            if isinstance(brand, dict) and stops["stop"] in {"language", "screens", "approved"}:
+                open_brand = [key for key in ("accent", "voice") if not brand.get(key)]
+                if open_brand:
+                    stop_warnings.append("brand decisions still open: %s. Decide with the user and record them with `pfui.py brand %s`" % (" and ".join(open_brand), label(project)))
+            result.add("stops", label(project), stops["errors"], stop_warnings, ["at stop: %s. %s" % (stops["stop"], stops["next"])])  # type: ignore[arg-type]
+    for path in by_name.get(records.LOG_NAME, []):
+        data = load_json(path)
+        result.add("log", label(path), ["invalid JSON"] if data is None else records.validate_log(data))
     token_files = [path for path in files if (path.name == "tokens.json" or path.name.endswith(".tokens.json")) and "styles" not in path.parts]
     for path in token_files:
         report = design_tokens.check_tokens(path)
@@ -1308,75 +1269,6 @@ def print_check(report: Dict[str, object]) -> None:
 
 
 # --------------------------------------------------------------------------
-# stops: brief, direction, language, screens
-# --------------------------------------------------------------------------
-
-STOP_ORDER = ("brief", "directions", "language", "screens", "approved")
-STOP_NEXT = {
-    "brief": "Propose the brief and wait for the user to confirm it; then record their words in pfui.json stops.brief.",
-    "directions": "Show two or three directions on the key screen (ready state only) and wait for the choice; then remove the others and record it in pfui.json stops.direction.",
-    "language": "Build the spec page and finish the key screen, then wait for approval of system.html in design-review.json.",
-    "screens": "Build the remaining screens from the spec page, then wait for approval of the prototype.",
-    "approved": "All four stops passed. Product UI: the implementation gate, then one slice.",
-}
-VARIANT_NAME = re.compile(r'data-variant-view\s*=\s*["\']([^"\']+)["\']')
-SCREEN_NAME = re.compile(r'data-screen-id\s*=\s*["\']([^"\'{}]+)["\']')
-
-
-def stop_report(project: Path) -> Optional[Dict[str, object]]:
-    """Where a new product or redesign stands among its four stops, and what ran ahead of one."""
-    config = load_json(project / "pfui.json")
-    if not isinstance(config, dict) or not isinstance(config.get("stops"), dict):
-        return None
-    stops = config["stops"]
-    brief = isinstance(stops.get("brief"), str) and bool(stops["brief"].strip())
-    direction = isinstance(stops.get("direction"), str) and bool(stops["direction"].strip())
-    statuses: Dict[str, str] = {}
-    review = load_json(project / "design-review.json")
-    if isinstance(review, dict) and isinstance(review.get("assets"), list):
-        for asset in review["assets"]:
-            if isinstance(asset, dict):
-                statuses[str(asset.get("path"))] = str(asset.get("status"))
-    language = statuses.get(SPEC_PAGE)
-    entries = [status for path, status in statuses.items() if path != SPEC_PAGE]
-    variants: Set[str] = set()
-    screens: Set[str] = set()
-    for path in walk_files(project, max_depth=4):
-        if path.name == SPEC_PAGE or path.suffix.lower() not in {".html", ".htm", ".js", ".jsx", ".ts", ".tsx", ".vue", ".svelte"} or "styles" in path.parts:
-            continue
-        try:
-            text = path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        variants.update(VARIANT_NAME.findall(text))
-        screens.update(SCREEN_NAME.findall(text))
-    entry_approved = any(status == "approved" for status in entries)
-    if not brief:
-        stop = "brief"
-    elif not direction:
-        stop = "directions"
-    elif language != "approved":
-        stop = "language"
-    elif not entry_approved:
-        stop = "screens"
-    else:
-        stop = "approved"
-    errors: List[str] = []
-    if not brief and len(variants) >= 2:
-        errors.append("directions were built before the brief was confirmed; record the user's confirmation in pfui.json stops.brief or go back to it")
-    if not direction and (language in {"needs-review", "approved"} or len(screens) > 1 or entry_approved):
-        errors.append("work moved past the choice of direction, but pfui.json stops.direction does not record what the user chose")
-    if direction and len(variants) >= 2:
-        errors.append("a direction is recorded as chosen but %d variant views remain (%s); remove the rejected ones" % (len(variants), ", ".join(sorted(variants))))
-    if language is not None and language != "approved":
-        if len(screens) > 1:
-            errors.append("%d screens exist (%s) but the language is not approved; approve %s with one key screen first" % (len(screens), ", ".join(sorted(screens)), SPEC_PAGE))
-        if entry_approved:
-            errors.append("the prototype is approved but its language (%s) is %s; the language is approved first" % (SPEC_PAGE, language))
-    return {"stop": stop, "next": STOP_NEXT[stop], "errors": errors, "variants": sorted(variants), "screens": sorted(screens)}
-
-
-# --------------------------------------------------------------------------
 # compare: prototype and production screenshots as pairs
 # --------------------------------------------------------------------------
 
@@ -1448,6 +1340,19 @@ def read_png(path: Path) -> Optional[Tuple[int, int, int, bytearray]]:
     return width, height, channels, out
 
 
+def exact_row_difference(line_a: bytes, line_b: bytes, channels: int) -> int:
+    """How many pixels of two rows differ in any channel, without a per-pixel loop."""
+    length = len(line_a)
+    delta = (int.from_bytes(line_a, "big") ^ int.from_bytes(line_b, "big")).to_bytes(length, "big")
+    if channels == 1:
+        return length - delta.count(0)
+    merged = 0
+    for channel in range(channels):
+        merged |= int.from_bytes(delta[channel::channels], "big")
+    pixels = length // channels
+    return pixels - merged.to_bytes(pixels, "big").count(0)
+
+
 def pixel_difference(first: Path, second: Path, tolerance: int) -> Dict[str, object]:
     """Share of pixels whose colour differs by more than the tolerance, over the area both images cover."""
     a, b = read_png(first), read_png(second)
@@ -1468,6 +1373,13 @@ def pixel_difference(first: Path, second: Path, tolerance: int) -> Dict[str, obj
         if a[2] == b[2] and line_a == line_b:
             continue
         count = 0
+        if tolerance == 0 and a[2] == b[2]:
+            count = exact_row_difference(line_a, line_b, a[2])
+            if count:
+                different += count
+                first_row = row if first_row is None else first_row
+                last_row = row
+            continue
         for x in range(width):
             pa, pb = x * a[2], x * b[2]
             for channel in range(colour):
@@ -1558,7 +1470,310 @@ def cmd_compare(args: argparse.Namespace) -> int:
         for name in report["onlyProduction"]:  # type: ignore[union-attr]
             print("%-40s only in production" % name)
         print("Wrote %s" % out.as_posix())
+    if args.fail_over is not None:
+        over = [str(entry["name"]) for entry in pairs if not entry.get("measured") or float(entry["share"]) > args.fail_over or entry.get("heightDifference")]  # type: ignore[arg-type]
+        alone = list(report["onlyPrototype"]) + list(report["onlyProduction"])  # type: ignore[call-overload]
+        if over or alone:
+            print("Over the limit of %s%%: %s" % (args.fail_over, ", ".join(over + ["%s (no partner)" % name for name in alone])), file=sys.stderr)
+            return 1
     return 0 if pairs else 1
+
+
+# --------------------------------------------------------------------------
+# probe: measure the rendered page; verify: check and probe as one answer; export
+# --------------------------------------------------------------------------
+
+PROBE_SEVERITY = {"page-overflow": "p1", "broken-image": "p1", "missing-file": "p1", "script-error": "p1", "clipped-text": "p2", "small-target": "p2"}
+
+def probe_project(project: Path, args: argparse.Namespace) -> Tuple[Optional[Dict[str, object]], List[str], int]:
+    """Open every state of a project's pages in a headless browser and measure what static rules cannot see.
+
+    Returns the report, or the reasons there is none together with the exit code they mean.
+    """
+    import threading
+    from urllib.parse import parse_qs
+
+    import pfui_capture
+
+    project = project.resolve()
+    known = {page["path"]: page for page in build_manifest(project)["pages"]}  # type: ignore[union-attr]
+    narrowed = bool(args.states or args.variants or args.data)
+    names = list(args.page or [])
+    if narrowed and len(names) != 1:
+        return None, ["--states, --variants and --data belong to one page; name it with --page"], 2
+    missing = [name for name in names if name not in known]
+    if missing:
+        return None, ["no page %s in %s; pages: %s" % (", ".join(missing), project, ", ".join(sorted(known)) or "none")], 2
+    names = names or list(known)
+    if not names:
+        return None, ["%s has no HTML page to open" % project], 2
+    addresses: List[Dict[str, object]] = []
+    errors: List[str] = []
+    for name in names:
+        shots, problems = shot_matrix(known[name], args)
+        errors.extend(problems)
+        addresses.extend(dict(shot, page=name) for shot in shots)
+    if not errors and len(addresses) > MAX_SHOTS:
+        errors.append("%d addresses is more than one run opens (%d); narrow it with --page, --states, --data, --themes or --sizes" % (len(addresses), MAX_SHOTS))
+    if errors:
+        return None, sorted(set(errors)), 2
+    browser_path = capture_browser(args.browser)
+    if browser_path is None:
+        return None, ["no file at %s" % args.browser if args.browser else "no Chrome or Edge found"], 3
+    bound = pfui_serve.serve_folder(project, 0, writable=False)
+    if bound is None:
+        return None, ["could not bind 127.0.0.1"], 3
+    server = bound[0]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = "http://127.0.0.1:%d/" % server.server_address[1]
+    found: Dict[Tuple[str, str, str], Dict[str, object]] = {}
+    failed: List[Dict[str, object]] = []
+    try:
+        with pfui_capture.Browser(browser_path, sandbox=not args.no_sandbox) as browser:
+            for address in addresses:
+                url = str(address["url"])
+                query = parse_qs(urlsplit(url).query)
+                where = {key: (query.get(key) or [None])[0] for key in ("state", "variant", "data", "theme")}
+                where["width"] = address["width"]  # type: ignore[assignment]
+                try:
+                    # Motion at rest, so a measurement is not taken halfway through a transition.
+                    measured = pfui_capture.probe_page(browser, "%s%s%smotion=reduce" % (base, url, "&" if "?" in url else "?"), int(address["width"]), int(address["height"]), args.target)  # type: ignore[call-overload]
+                except pfui_capture.CaptureError as problem:
+                    failed.append({"page": address["page"], "url": url, "width": address["width"], "error": str(problem)})
+                    continue
+                for item in measured["findings"]:  # type: ignore[union-attr]
+                    # The port is new on every run; without it the same finding reads the same twice.
+                    item["detail"] = str(item.get("detail") or "").replace(base, "")
+                    key = (str(address["page"]), str(item["rule"]), str(item.get("selector") or item.get("detail")))
+                    entry = found.setdefault(key, {
+                        "page": address["page"], "rule": item["rule"], "severity": PROBE_SEVERITY.get(str(item["rule"]), "p2"),
+                        "selector": item.get("selector"), "label": item.get("label") or "", "detail": item.get("detail") or "",
+                        "rect": item.get("rect"), "viewport": [address["width"], address["height"]], "seen": [],
+                    })
+                    entry["seen"].append(where)  # type: ignore[union-attr]
+    except pfui_capture.CaptureError as problem:
+        return None, ["%s%s" % (problem, "" if args.no_sandbox else "; in a container or as root, retry with --no-sandbox")], 3
+    finally:
+        server.shutdown()
+        server.server_close()
+    if addresses and len(failed) == len(addresses):
+        return None, ["the browser opened none of the %d addresses: %s" % (len(addresses), failed[0]["error"])], 3
+    order = {"p0": 0, "p1": 1, "p2": 2, "p3": 3}
+    findings = sorted(found.values(), key=lambda entry: (order[str(entry["severity"])], str(entry["page"]), str(entry["rule"]), str(entry["selector"])))
+    states_of = {name: {str((parse_qs(urlsplit(str(a["url"])).query).get("state") or [""])[0]) for a in addresses if a["page"] == name} for name in names}
+    for entry in findings:
+        seen_states = {str(where.get("state") or "") for where in entry["seen"]}  # type: ignore[union-attr]
+        entry["everyState"] = seen_states == states_of[str(entry["page"])]
+    return {
+        "schemaVersion": 1, "project": project.as_posix(), "pages": names, "addresses": len(addresses), "target": args.target,
+        "complete": not narrowed and not args.themes, "failed": failed, "findings": findings,
+    }, [], 0
+
+
+def probe_where(entry: Dict[str, object]) -> str:
+    """Where a finding shows, shortest true wording: every state, or the states by width."""
+    by_width: Dict[int, List[str]] = {}
+    for where in entry["seen"]:  # type: ignore[union-attr]
+        label = "/".join(str(where[key]) for key in ("variant", "state", "data", "theme") if where.get(key)) or "page"
+        by_width.setdefault(int(where["width"]), [])
+        if label not in by_width[int(where["width"])]:
+            by_width[int(where["width"])].append(label)
+    parts = []
+    for width in sorted(by_width):
+        labels = by_width[width]
+        parts.append("%dpx%s" % (width, "" if labels == ["page"] else ": " + (", ".join(labels[:6]) + (" and %d more" % (len(labels) - 6) if len(labels) > 6 else ""))))
+    return "; ".join(parts)
+
+
+def probe_text(entry: Dict[str, object]) -> str:
+    if entry["rule"] in {"script-error", "missing-file"}:
+        return "%s: %s. Seen at %s." % ("The page raised an error" if entry["rule"] == "script-error" else "The page asks for a file it does not get", str(entry["detail"]).rstrip("."), probe_where(entry))
+    subject = '"%s" ' % entry["label"] if entry.get("label") and entry.get("selector") else ""
+    return "%s%s. Seen at %s." % (subject, entry["detail"], probe_where(entry))
+
+
+def record_probe(project: Path, report: Dict[str, object]) -> Tuple[List[str], List[str], List[str]]:
+    """Keep new findings in the review log; name those already there, and those that no longer show."""
+    log = records.load_log(project)
+    open_items = [item for item in records.items_of(log, sources=("probe",), statuses=records.ITEM_OPEN)]
+
+    def key_of(item: Dict[str, object]) -> Tuple[str, str, str]:
+        anchor = item.get("anchor") if isinstance(item.get("anchor"), dict) else {}
+        return (str(item.get("page")), str(item.get("rule")), str(anchor.get("selector") or ""))  # type: ignore[union-attr]
+
+    existing = {key_of(item): str(item["id"]) for item in open_items}
+    added: List[str] = []
+    kept: List[str] = []
+    current = set()
+    for entry in report["findings"]:  # type: ignore[union-attr]
+        key = (str(entry["page"]), str(entry["rule"]), str(entry.get("selector") or ""))
+        current.add(key)
+        if key in existing:
+            kept.append(existing[key])
+            continue
+        first = min(entry["seen"], key=lambda where: int(where["width"]))  # type: ignore[arg-type,call-overload]
+        anchor = {"selector": entry["selector"], "label": entry["label"], "point": [0.5, 0.5], "viewport": entry["viewport"]} if entry.get("selector") else None
+        if anchor is not None and isinstance(entry.get("rect"), list):
+            anchor["rect"] = entry["rect"]
+        item = review_ops.add_comment(
+            project, probe_text(entry), page=str(entry["page"]), state=None if entry["everyState"] else first.get("state"), variant=first.get("variant"),
+            width=int(first["width"]), anchor=anchor, source="probe", severity=str(entry["severity"]), rule=str(entry["rule"]), via="probe",
+        )
+        existing[key] = str(item["id"])
+        added.append(str(item["id"]))
+    probed = set(report["pages"])  # type: ignore[arg-type]
+    gone = [str(item["id"]) for item in open_items if report["complete"] and str(item.get("page")) in probed and key_of(item) not in current]
+    return added, kept, gone
+
+
+def print_probe(report: Dict[str, object]) -> None:
+    findings = report["findings"]
+    print("Opened %d address(es) of %d page(s); %s" % (report["addresses"], len(report["pages"]), "%d finding(s)" % len(findings) if findings else "nothing to report"))  # type: ignore[arg-type]
+    for entry in findings:  # type: ignore[union-attr]
+        print("%s %-13s %s  %s" % (str(entry["severity"]).upper(), entry["rule"], entry["page"], ('"%s" (%s)' % (entry["label"], entry["selector"])) if entry.get("selector") else ""))
+        print("   %s" % entry["detail"])
+        print("   seen at %s" % probe_where(entry))
+    for failure in report["failed"][:6]:  # type: ignore[index]
+        print("  not opened: %s at %s: %s" % (failure["url"], failure["width"], failure["error"]), file=sys.stderr)
+
+
+def cmd_probe(args: argparse.Namespace) -> int:
+    project = Path(args.path)
+    if not project.is_dir():
+        print("ERROR: not a directory: %s" % project, file=sys.stderr)
+        return 2
+    report, reasons, code = probe_project(project, args)
+    if report is None:
+        if code == 3:
+            print("Cannot probe: %s. The rendered result stays unmeasured; say so, and open the pages in a browser (`pfui.py serve`)." % "; ".join(reasons), file=sys.stderr)
+        else:
+            for reason in reasons:
+                print("ERROR: %s" % reason, file=sys.stderr)
+        return code
+    if args.record:
+        try:
+            added, kept, gone = record_probe(project, report)
+        except (Refusal, records.RecordError) as problem:
+            return refused(problem if isinstance(problem, Refusal) else Refusal([str(problem)], 2), "Measured, but not recorded:")
+        report["recorded"] = {"added": added, "kept": kept, "gone": gone}
+    if args.json:
+        print(json.dumps(report, ensure_ascii=True, indent=2))
+    else:
+        print_probe(report)
+        if args.record:
+            recorded = report["recorded"]
+            print("Recorded %d new finding(s)%s%s." % (
+                len(recorded["added"]),  # type: ignore[index]
+                " (%s)" % ", ".join(recorded["added"]) if recorded["added"] else "",  # type: ignore[index]
+                "; %d already open" % len(recorded["kept"]) if recorded["kept"] else "",  # type: ignore[index]
+            ))
+            if recorded["gone"]:  # type: ignore[index]
+                print("No longer measured: %s. Answer them with `pfui.py resolve %s %s --note \"...\"`." % (", ".join(recorded["gone"]), review_ops.shown_path(project), " ".join(recorded["gone"])))  # type: ignore[index]
+        elif report["findings"]:
+            print("A measurement is where to look, not a verdict: open each one, fix what is wrong, and say why for any you leave.")
+    return 1 if report["findings"] or report["failed"] else 0
+
+
+def verify_project(project: Path, args: argparse.Namespace) -> Tuple[Dict[str, object], int]:
+    check = run_check(project, args.final, args.strict, None, None)
+    result: Dict[str, object] = {"project": project.resolve().as_posix(), "check": check, "probe": None, "probeSkipped": None}
+    code = 0 if check["passed"] else 1
+    if args.no_probe:
+        result["probeSkipped"] = "--no-probe"
+    else:
+        options = argparse.Namespace(page=None, states=None, variants=None, data=None, themes=None, sizes=args.sizes, target=args.target, browser=args.browser, no_sandbox=args.no_sandbox)
+        report, reasons, probe_code = probe_project(project, options)
+        if report is None:
+            result["probeSkipped"] = "; ".join(reasons)
+            code = code or (3 if probe_code == 3 else 2)
+        else:
+            result["probe"] = report
+            if report["failed"] or any(entry["severity"] in {"p0", "p1"} or args.strict for entry in report["findings"]):  # type: ignore[union-attr]
+                code = code or 1
+    result["passed"] = code == 0
+    return result, code
+
+
+def cmd_verify(args: argparse.Namespace) -> int:
+    """Everything a machine can say about a project, as one exit code: the static checks, then the rendered page."""
+    root = Path(args.path)
+    if not root.is_dir():
+        print("ERROR: not a directory: %s" % root, file=sys.stderr)
+        return 2
+    projects = [root] if (root / records.CONFIG_NAME).is_file() else records.find_projects(root)
+    if not projects:
+        print("ERROR: no design project (a folder with %s) in %s" % (records.CONFIG_NAME, root), file=sys.stderr)
+        return 2
+    results = []
+    worst = 0
+    for project in projects:
+        result, code = verify_project(project, args)
+        results.append(result)
+        # A failure outranks a skipped measurement: 1 says something is wrong, 3 only that it was not looked at.
+        worst = code if worst == 0 or code == 1 else worst
+        if args.json:
+            continue
+        print_check(result["check"])  # type: ignore[arg-type]
+        if result["probe"] is not None:
+            print_probe(result["probe"])  # type: ignore[arg-type]
+        elif args.no_probe:
+            print("Rendered pages not measured (--no-probe).")
+        else:
+            print("Rendered pages not measured: %s. Pass --no-probe to accept the static checks alone." % result["probeSkipped"], file=sys.stderr)
+        print("verify %s: %s\n" % (review_ops.shown_path(project), "passed" if code == 0 else "not passed"))
+    if args.json:
+        print(json.dumps({"schemaVersion": 1, "passed": worst == 0, "projects": results}, ensure_ascii=True, indent=2))
+    return worst
+
+
+EXPORT_SKIP = {"exports", "handoff", "__pycache__", "node_modules", ".git"}
+
+
+def cmd_export(args: argparse.Namespace) -> int:
+    """A folder that opens the review without a server: the workbench, the project's files and its records, read-only."""
+    project = Path(args.path).resolve()
+    if not (project / records.CONFIG_NAME).is_file():
+        print("ERROR: %s is not a design project (no %s)" % (project, records.CONFIG_NAME), file=sys.stderr)
+        return 2
+    out = Path(args.out).resolve() if args.out else project / "exports" / "review"
+    if out == project or project in out.parents and "exports" not in out.relative_to(project).parts[:1]:
+        print("ERROR: write the export outside the project, or under its exports/ folder", file=sys.stderr)
+        return 2
+    if out.exists():
+        if not (out / "pfui-export.json").is_file() and any(out.iterdir()):
+            print("ERROR: %s exists and is not an earlier export; choose another --out" % out, file=sys.stderr)
+            return 2
+        shutil.rmtree(out)
+    files = out / "files" / project.name
+    shutil.copytree(project, files, ignore=lambda folder, names: [name for name in names if name in EXPORT_SKIP or (name == "screenshots" and args.no_shots)])
+    for name in sorted(path.name for path in pfui_serve.WORKBENCH.iterdir() if path.suffix in {".css", ".js"}):
+        shutil.copyfile(pfui_serve.WORKBENCH / name, out / name)
+    root = out / "files"
+    manifest = pfui_serve.build_manifest(root)
+    manifest["root"] = project.name
+    manifest["session"] = {"token": None, "writable": False}
+    manifest["exported"] = records.now_iso()
+    detail = pfui_serve.project_detail(files, root)
+    bundle = {"manifest": manifest, "projects": {project.name: detail}, "base": "files/"}
+    # "</" inside a script element would end it early, wherever it sits in the data.
+    data = json.dumps(bundle, ensure_ascii=True).replace("</", "<\\/")
+    shell = (pfui_serve.WORKBENCH / "review.html").read_text(encoding="utf-8")
+    mark = '  <script src="strings.js"></script>'
+    if shell.count(mark) != 1:
+        print("ERROR: the workbench page has changed shape; export cannot place its data", file=sys.stderr)
+        return 1
+    design_tokens.write_text_lf(out / "index.html", shell.replace(mark, "  <script>window.PFUI_BUNDLE = %s;</script>\n%s" % (data, mark)))
+    count = sum(1 for path in files.rglob("*") if path.is_file())
+    write_json(out / "pfui-export.json", {"schemaVersion": 1, "project": project.name, "exported": manifest["exported"], "skill": records.skill_version(), "files": count})
+    packed = None
+    if args.zip:
+        packed = shutil.make_archive(str(out), "zip", root_dir=out.parent, base_dir=out.name)
+    print("Exported %s to %s (%d project files)" % (project.name, out.as_posix(), count))
+    print("  open %s in a browser; nothing can be written from it." % (out / "index.html").as_posix())
+    if packed:
+        print("  archive: %s" % Path(packed).as_posix())
+    print("  It holds the project as it is now, comments and screenshots included. Read what it contains before sending it to anyone.")
+    return 0
 
 
 def cmd_check(args: argparse.Namespace) -> int:
@@ -1574,90 +1789,430 @@ def cmd_check(args: argparse.Namespace) -> int:
     return 0 if report["passed"] else 1
 
 
+def presentation_blockers(project: Path, assets: Sequence[str], covered: Sequence[str]) -> Tuple[List[str], int]:
+    """What `check` finds wrong with what is about to be shown, and how many lint errors sit in other files."""
+    report = run_check(project, False, False, None, None)
+    stops = review_ops.stop_report(project)
+    # Presenting the language is how work that ran ahead of it gets back in order.
+    settled = set(stops["languageErrors"]) if stops is not None and SPEC_PAGE in assets else set()  # type: ignore[call-overload]
+    blockers: List[str] = []
+    brand = (records.load_config(project) or {}).get("brand")
+    if SPEC_PAGE in assets and isinstance(brand, dict) and not brand.get("accent"):
+        blockers.append(
+            "pfui.json: the accent colour is undecided, so the language would be judged in the starter's blue. Decide it with the user "
+            "(a colour of theirs, or this one on purpose), apply it with `pfui.py tokens accent` and `pfui.py tokens sync %s`, "
+            "then record it: `pfui.py brand %s --accent \"...\"`" % (review_ops.shown_path(project), review_ops.shown_path(project))
+        )
+    for section in report["sections"]:  # type: ignore[union-attr]
+        blockers.extend("%s %s: %s" % (section["kind"], section["target"], message) for message in section["errors"] if message not in settled)
+    elsewhere = 0
+    for item in report["lint"]["findings"]:  # type: ignore[index]
+        if item["severity"] != "error":
+            continue
+        if item["file"] in covered:
+            blockers.append("%s:%s %s: %s" % (item["file"], item["line"], item["rule"], item["message"]))
+        else:
+            elsewhere += 1
+    return blockers, elsewhere
+
+
+def cmd_stop(args: argparse.Namespace) -> int:
+    project = Path(args.path)
+    try:
+        review_ops.record_stop(project, args.stop, args.evidence, args.chosen)
+    except Refusal as refusal:
+        return refused(refusal, "Not recorded; nothing was written:")
+    print("recorded: %s of %s" % (args.stop, project.as_posix()))
+    report = review_ops.stop_report(project)
+    if report is not None:
+        print("Next (%s): %s" % (report["stop"], report["next"]))
+    return 0
+
+
+def cmd_submit(args: argparse.Namespace) -> int:
+    """Present files to the user: check them, open a review round, screenshot what it shows."""
+    project = Path(args.path)
+    if not project.is_dir():
+        print("ERROR: not a design project folder: %s" % project, file=sys.stderr)
+        return 2
+    notes: List[str] = []
+
+    def precheck(assets: Sequence[str], covered: Sequence[str]) -> List[str]:
+        blockers, elsewhere = presentation_blockers(project, assets, covered)
+        if elsewhere:
+            notes.append("%d lint error(s) in files this round does not present; `pfui.py check %s` lists them" % (elsewhere, project.as_posix()))
+        shown = ["check: %s" % message for message in blockers[:15]]
+        if len(blockers) > 15:
+            shown.append("check: ... and %d more (`pfui.py check %s`)" % (len(blockers) - 15, project.as_posix()))
+        return shown
+
+    try:
+        result = review_ops.submit(project, args.asset, args.note, args.question or [], every=args.all, precheck=precheck)
+    except Refusal as refusal:
+        return refused(refusal, "Not presented; nothing was written:")
+    number = int(result["round"])  # type: ignore[call-overload]
+    assets: List[str] = result["assets"]  # type: ignore[assignment]
+    print("round %d presented: %s" % (number, ", ".join(assets)))
+    changes = result["changes"]
+    if isinstance(changes, dict):
+        files = changes["files"]
+        parts = ["%d %s" % (len(files[key]), key) for key in ("changed", "added", "removed") if files[key]]
+        print("  files since round %s: %s" % (changes["since"], ", ".join(parts) or "none changed, so the user is shown the same files again"))
+    if not args.no_shots:
+        since = int(changes["since"]) if isinstance(changes, dict) and changes.get("since") else None
+        record, shot_changes, why = capture_round(project, number, assets, since, args.browser, not args.no_sandbox)
+        if record is None:
+            print("  no screenshots for this round: %s. The review workbench shows the live pages." % why)
+        else:
+            review_ops.attach_shots(project, number, record, shot_changes)
+            print("  %d screenshot(s) in %s" % (len(record["files"]), (project / str(record["dir"])).as_posix()))  # type: ignore[arg-type]
+            if shot_changes is not None:
+                different = [item for item in shot_changes if item["change"] != "same"]
+                print("  %d of %d differ from round %s" % (len(different), len(shot_changes), since))
+    for note in notes:
+        print("  note: %s" % note)
+    print("Waiting on the user. They review in the workbench (`pfui.py serve`, then /__pfui/); when they answer in")
+    print("conversation instead, record their words with `pfui.py approve` or `pfui.py revise`.")
+    return 0
+
+
+def cmd_revise(args: argparse.Namespace) -> int:
+    project = Path(args.path)
+    try:
+        result = review_ops.request_changes(project, args.asset, args.evidence)
+    except Refusal as refusal:
+        return refused(refusal, "Not recorded; nothing was written:")
+    print("changes requested: %s" % ", ".join(result["assets"]))  # type: ignore[arg-type]
+    if result["open"]:
+        print("Comments without an answer: %s. Read them with `pfui.py feedback %s`." % (", ".join(result["open"]), project.as_posix()))  # type: ignore[arg-type]
+    return 0
+
+
 def cmd_approve(args: argparse.Namespace) -> int:
     """Record the user's approval of one deliverable, tied to the content of the files it covers."""
-    import validate_workflow
-    from content_audit import validate_inventory
-
     project = Path(args.path)
-    review_path = project / "design-review.json"
-    review = load_json(review_path)
-    if not isinstance(review, dict) or not isinstance(review.get("assets"), list):
-        print("ERROR: no readable design-review.json in %s" % project.as_posix(), file=sys.stderr)
-        return 2
-    records = [asset for asset in review["assets"] if isinstance(asset, dict)]
-    waiting = [str(asset.get("path")) for asset in records if asset.get("status") == "needs-review"]
-    asset_path = args.asset
-    if asset_path is None:
-        if len(waiting) != 1:
-            print("ERROR: pass --asset; %s" % ("files waiting for review: %s" % ", ".join(waiting) if waiting else "no file is waiting for review"), file=sys.stderr)
-            return 2
-        asset_path = waiting[0]
     try:
-        asset_path = str(validate_workflow.safe_relative(asset_path, "--asset"))
-    except ValueError as exc:
-        print("ERROR: %s" % exc, file=sys.stderr)
-        return 2
-    matches = [asset for asset in records if asset.get("path") == asset_path]
-    if len(matches) != 1:
-        print("ERROR: design-review.json must list %s exactly once; found %d" % (asset_path, len(matches)), file=sys.stderr)
-        return 1
-    record = matches[0]
-    status = record.get("status")
-    contract_path = project / "ui-contract.json"
-    contract = load_json(contract_path)
-    evidence = (args.evidence or "").strip()
-
-    refusals: List[str] = []
-    if status == "approved":
-        evidence = evidence or str(record.get("approvalEvidence") or "").strip()
-        if record.get("fingerprint") is not None and validate_workflow.verify_fingerprint(project, asset_path, record["fingerprint"], contract):
-            refusals.append("%s changed after it was approved. Set it back to needs-review, present it again, and approve what the user then accepts." % asset_path)
-    elif status != "needs-review":
-        refusals.append("%s is %s. Present it and set needs-review first: approval is the user's answer to a review, not a step you take." % (asset_path, status))
-    if not evidence:
-        refusals.append("--evidence is required: the user's own words approving this exact deliverable. Praise or a change request is not approval.")
-
-    fingerprint: Dict[str, object] = {}
-    surface = validate_workflow.surface_for_asset(contract, asset_path)
-    updated_contract = None
-    if not refusals:
-        try:
-            fingerprint = validate_workflow.build_fingerprint(project, asset_path, contract)
-        except ValueError as exc:
-            refusals.append(str(exc))
-    if not refusals and surface is not None:
-        if status == "needs-review" or surface.get("status") not in {"approved", "implemented"}:
-            updated_contract = json.loads(json.dumps(contract))
-            validate_workflow.surface_for_asset(updated_contract, asset_path)["status"] = "approved"  # type: ignore[index]
-        candidate = updated_contract or contract
-        refusals.extend(validate_workflow.validate_contract(candidate, project, "approved", target_asset=asset_path))
-        content = candidate.get("content") if isinstance(candidate, dict) else None
-        inventory = load_json(project / str(content.get("inventory"))) if isinstance(content, dict) and isinstance(content.get("inventory"), str) else None
-        if inventory is not None:
-            inventory_errors, _ = validate_inventory(inventory, allow_static=False, fail_on_soft_flags=False)
-            refusals.extend("content inventory: %s" % message for message in inventory_errors)
-        sources_name = candidate.get("designSources") if isinstance(candidate, dict) else None
-        if isinstance(sources_name, str):
-            sources = load_json(project / sources_name)
-            refusals.extend("design sources: %s" % message for message in (validate_workflow.validate_sources(sources, project) if sources is not None else ["%s is missing or invalid" % sources_name]))
-    if refusals:
-        print("Not approved; nothing was written:", file=sys.stderr)
-        for message in refusals:
-            print("  - %s" % message, file=sys.stderr)
-        return 1
-
-    record.update({"status": "approved", "approvalEvidence": evidence, "fingerprint": fingerprint})
-    write_json(review_path, review)
-    if updated_contract is not None:
-        write_json(contract_path, updated_contract)
-    files = fingerprint["files"]
-    print("approved %s/%s (%d file%s fingerprinted)" % (project.as_posix(), asset_path, len(files), "" if len(files) == 1 else "s"))  # type: ignore[arg-type]
-    if surface is not None:
+        result = review_ops.approve(project, args.asset, args.evidence)
+    except Refusal as refusal:
+        return refused(refusal, "Not approved; nothing was written:")
+    files = int(result["files"])  # type: ignore[call-overload]
+    print("approved %s/%s (%d file%s fingerprinted)" % (project.as_posix(), result["asset"], files, "" if files == 1 else "s"))
+    if result["closed"]:
+        print("closed answered comment(s): %s" % ", ".join(result["closed"]))  # type: ignore[arg-type]
+    if result["surface"]:
         print("Next: commit the design on its own (`design: approve <name>`), then")
-        print("      `pfui.py gate implementation-gate --project-dir %s --asset-path %s` before any production edit." % (project.as_posix(), asset_path))
+        print("      `pfui.py gate implementation-gate %s --asset %s` before any production edit." % (project.as_posix(), result["asset"]))
     else:
         print("Next: `pfui.py status %s`." % project.as_posix())
+    return 0
+
+
+def cmd_comment(args: argparse.Namespace) -> int:
+    project = Path(args.path)
+    try:
+        item = review_ops.add_comment(
+            project, args.text, page=args.asset, state=args.state, variant=args.variant, data=args.data,
+            source="agent" if args.by == "agent" else "reviewer", severity=args.severity,
+        )
+    except (Refusal, records.RecordError) as problem:
+        return refused(problem if isinstance(problem, Refusal) else Refusal([str(problem)], 2), "Not recorded; nothing was written:")
+    print("%s recorded (%s%s)" % (item["id"], "the user's comment" if item["source"] == "reviewer" else "your finding", ", on %s" % item["page"] if item["page"] else ""))
+    return 0
+
+
+def comment_line(item: Dict[str, object]) -> str:
+    where = [str(item["page"])] if item.get("page") else ["(the round as a whole)"]
+    where.extend("%s=%s" % (key, item[key]) for key in ("state", "variant", "data", "theme", "width") if item.get(key))
+    anchor = item.get("anchor")
+    if isinstance(anchor, dict) and (anchor.get("label") or anchor.get("selector")):
+        where.append("on %s" % " ".join(str(part) for part in ('"%s"' % anchor["label"] if anchor.get("label") else None, "(%s)" % anchor["selector"] if anchor.get("selector") else None) if part))
+    who = {"reviewer": "user", "agent": "agent", "probe": "probe"}.get(str(item.get("source")), str(item.get("source")))
+    return "%-4s %-9s %-5s %-2s  %s" % (item["id"], item["status"], who, item.get("severity") or "", "  ".join(where))
+
+
+def cmd_feedback(args: argparse.Namespace) -> int:
+    project = Path(args.path)
+    try:
+        log = records.load_log(project)
+    except records.RecordError as exc:
+        print("ERROR: %s" % exc, file=sys.stderr)
+        return 2
+    items = records.items_of(log) if args.all else records.items_of(log, statuses=records.ITEM_OPEN)
+    latest = records.last_round(log)
+    if args.json:
+        print(json.dumps({"schemaVersion": 1, "project": project.as_posix(), "round": latest["n"] if latest else None, "items": items}, ensure_ascii=True, indent=2))
+        return 0
+    summary = records.log_summary(log)
+    print("%s: %s, %d comment(s) without an answer, %d answered" % (project.as_posix(), "round %s" % summary["round"] if summary["round"] else "no round yet", summary["open"], summary["answered"]))
+    for item in items:
+        print(comment_line(item))
+        for line in str(item["text"]).splitlines():
+            print("     %s" % line)
+        if item.get("reply"):
+            print("     reply: %s" % item["reply"])
+    if not items:
+        print("Nothing open." if not args.all else "No comments yet.")
+    elif not args.all:
+        print("Answer each with `pfui.py resolve %s <id> --note \"what changed\"` (or --decline with the reason), then `pfui.py submit`." % project.as_posix())
+    return 0
+
+
+def cmd_resolve(args: argparse.Namespace) -> int:
+    project = Path(args.path)
+    try:
+        review_ops.answer(project, args.ids, args.note, decline=args.decline)
+        remaining = records.items_of(records.load_log(project), statuses=records.ITEM_OPEN, sources=("reviewer",))
+    except (Refusal, records.RecordError) as problem:
+        return refused(problem if isinstance(problem, Refusal) else Refusal([str(problem)], 2), "Not recorded; nothing was written:")
+    print("%s %s" % (", ".join(args.ids), "declined, with the reason" if args.decline else "answered"))
+    if remaining:
+        print("%d comment(s) still without an answer: %s" % (len(remaining), ", ".join(str(item["id"]) for item in remaining)))
+    else:
+        print("Every comment has an answer. Present the revision: `pfui.py submit %s --note \"...\"`." % project.as_posix())
+    return 0
+
+
+def cmd_screen(args: argparse.Namespace) -> int:
+    project = Path(args.path)
+    config = records.load_config(project)
+    if config is None:
+        print("ERROR: no readable pfui.json in %s" % project.as_posix(), file=sys.stderr)
+        return 2
+    if args.action == "list":
+        for screen in records.screens_of(project, config):
+            states = ", ".join(str(state["id"]) for state in screen["states"]) or "no state views"  # type: ignore[union-attr]
+            flags = "".join(text for text, on in ((" (retired)", screen["retired"]), (" (page missing)", not screen["exists"]), (" (not listed in pfui.json)", not screen["declared"])) if on)
+            print("%-22s %-26s %s%s%s" % (screen["id"], screen["page"], states, flags, "  \"%s\"" % screen["title"] if screen.get("title") else ""))
+        for flow in records.flows_of(config):
+            print("flow %-17s %s" % (flow["id"], " -> ".join("%s%s" % (step["screen"], ":%s" % step["state"] if step["state"] else "") for step in flow["steps"])))  # type: ignore[union-attr]
+        return 0
+    if not args.id:
+        print("ERROR: name the screen: `pfui.py screen add %s <id> --title \"...\"`" % project.as_posix(), file=sys.stderr)
+        return 2
+    try:
+        result = review_ops.add_screen(project, args.id, args.title, args.page, args.source)
+    except Refusal as refusal:
+        return refused(refusal, "Not added; nothing was written:")
+    print("added screen %s (%s)" % (result["id"], (project / str(result["page"])).as_posix()))
+    if result["created"]:
+        print("It is a copy of %s: keep the shell, rebuild the content, and link to it from the navigation of every screen." % result["copiedFrom"])
+    print("Flows through the screens are listed in pfui.json (`flows`); `pfui.py check %s` verifies them." % project.as_posix())
+    return 0
+
+
+RIGOR_MEANS = {
+    "sketch": "a look to react to; no stops, no review rounds, no approval",
+    "standard": "the stops, review rounds and fingerprinted approval",
+    "strict": "standard, plus ui-contract.json, the content inventory and the implementation gate before production code",
+}
+
+
+def cmd_rigor(args: argparse.Namespace) -> int:
+    project = Path(args.path)
+    if args.level is None:
+        config = records.load_config(project)
+        if config is None:
+            print("ERROR: no readable pfui.json in %s" % project.as_posix(), file=sys.stderr)
+            return 2
+        current = records.rigor_of(project, config)
+        print("%s: %s" % (project.as_posix(), current))
+        for level in records.RIGORS:
+            print("  %s %-9s %s" % ("*" if level == current else " ", level, RIGOR_MEANS[level]))
+        return 0
+    try:
+        result = review_ops.set_rigor(project, args.level, args.profile)
+    except Refusal as refusal:
+        return refused(refusal, "Not changed; nothing was written:")
+    if result["from"] == result["to"] and not result["written"]:
+        print("%s is already %s" % (project.as_posix(), result["to"]))
+        return 0
+    print("%s: %s -> %s (%s)" % (project.as_posix(), result["from"], result["to"], RIGOR_MEANS[str(result["to"])]))
+    for name in result["written"]:  # type: ignore[union-attr]
+        print("created  %s" % (project / str(name)).as_posix())
+    return 0
+
+
+def cmd_brand(args: argparse.Namespace) -> int:
+    project = Path(args.path)
+    config = records.load_config(project)
+    if config is None:
+        print("ERROR: no readable pfui.json in %s" % project.as_posix(), file=sys.stderr)
+        return 2
+    brand = {"accent": None, "voice": None}
+    if isinstance(config.get("brand"), dict):
+        brand.update(config["brand"])  # type: ignore[arg-type]
+    given = {key: value.strip() for key, value in (("accent", args.accent), ("voice", args.voice)) if value is not None}
+    if any(not value for value in given.values()):
+        print("ERROR: say what was decided, in a few words", file=sys.stderr)
+        return 2
+    if given:
+        brand.update(given)
+        config["brand"] = brand
+        records.write_json(project / records.CONFIG_NAME, config)
+    if args.json:
+        print(json.dumps({"project": project.as_posix(), "brand": brand}, ensure_ascii=True, indent=2))
+        return 0
+    print("%s" % project.as_posix())
+    print("  accent  %s" % (brand["accent"] or "undecided: the colour that marks the main action and the product. `pfui.py tokens accent --hue <0-360>` applies one."))
+    print("  voice   %s" % (brand["voice"] or "undecided: how the product speaks (for example: plain and brief; warm; formal)."))
+    if not given and not (brand["accent"] and brand["voice"]):
+        print("Ask the user, then record their answer: `pfui.py brand %s --accent \"...\" --voice \"...\"`" % project.as_posix())
+    return 0
+
+
+# Either/or questions that anyone can answer by looking; each answer closes one axis of the direction.
+CALIBRATION: List[Tuple[str, str, Tuple[Tuple[str, str], Tuple[str, str]]]] = [
+    ("density", "How much on one screen?", (("airy", "Fewer things with room around them; scroll for the rest"), ("dense", "More at once, tighter; less scrolling"))),
+    ("emphasis", "How loudly should the important thing stand out?", (("quiet", "Calm and even; the eye finds it by position"), ("bold", "Big and strong; it is the first thing seen"))),
+    ("shape", "Which edges?", (("sharp", "Square corners and thin lines"), ("soft", "Rounded corners and softer edges"))),
+    ("colour", "How much colour?", (("neutral", "Mostly gray; colour only where it means something"), ("coloured", "Colour is part of the look"))),
+    ("motion", "Should things move?", (("still", "Changes happen at once"), ("lively", "Things move to show where they went"))),
+    ("type", "Which lettering?", (("plain", "A plain typeface that stays out of the way"), ("characterful", "A typeface with a voice of its own"))),
+]
+
+
+def taste_path(project: Path) -> Path:
+    """designs/taste.md: one record for every project beside it."""
+    return project.resolve().parent / "taste.md"
+
+
+def record_taste(project: Path, name: str, rows: Sequence[Tuple[str, str, str]], words: str) -> Path:
+    path = taste_path(project)
+    if not path.is_file():
+        design_tokens.write_text_lf(path, (SKILL_ROOT / "assets" / "taste.template.md").read_text(encoding="utf-8"))
+    lines = path.read_text(encoding="utf-8").splitlines()
+    at = next((index for index, line in enumerate(lines) if line.replace(" ", "").startswith("|---")), None)
+    clean = lambda text: text.replace("|", "/").replace("\n", " ").strip()  # noqa: E731 - one use, in a table cell
+    new = ["| %s | %s, taste questions | %s | %s | %s |" % (dt.date.today().isoformat(), clean(name), clean(chosen), clean(other), clean(words)) for _axis, chosen, other in rows]
+    if at is None:
+        lines.extend(["", "| Date | Product and screen | Chosen | Rejected | Reason, as they said it |", "|---|---|---|---|---|"] + new)
+    else:
+        lines[at + 1:at + 1] = new
+    design_tokens.write_text_lf(path, "\n".join(lines) + "\n")
+    return path
+
+
+def cmd_calibrate(args: argparse.Namespace) -> int:
+    project = Path(args.path)
+    config = records.load_config(project)
+    if config is None:
+        print("ERROR: no readable pfui.json in %s" % project.as_posix(), file=sys.stderr)
+        return 2
+    answers = dict(config.get("calibration") or {}) if isinstance(config.get("calibration"), dict) else {}
+    axes = {axis: options for axis, _question, options in CALIBRATION}
+    rows: List[Tuple[str, str, str]] = []
+    for item in args.answer or []:
+        axis, _, value = item.partition("=")
+        value = value.strip()
+        if axis not in axes or not value:
+            print("ERROR: --answer takes <axis>=<choice>; the axes are %s" % ", ".join(axes), file=sys.stderr)
+            return 2
+        names = [name for name, _meaning in axes[axis]]
+        if value not in names and not value.startswith("other:"):
+            print("ERROR: %s is answered with %s, or `other: <their words>`" % (axis, " or ".join(names)), file=sys.stderr)
+            return 2
+        answers[axis] = value
+        labels = dict(axes[axis])
+        rows.append((axis, "%s: %s" % (axis, labels.get(value, value)), "; ".join(meaning for name, meaning in axes[axis] if name != value) if value in names else "both options offered"))
+    if rows:
+        config["calibration"] = answers
+        records.write_json(project / records.CONFIG_NAME, config)
+        taste = record_taste(project, records.display_name(project, config), rows, args.words or "Chose it from the two options shown")
+    if args.json:
+        print(json.dumps({
+            "project": project.as_posix(),
+            "questions": [{"axis": axis, "question": question, "options": [{"id": name, "means": meaning} for name, meaning in options], "answer": answers.get(axis)} for axis, question, options in CALIBRATION],
+        }, ensure_ascii=True, indent=2))
+        return 0
+    for axis, question, options in CALIBRATION:
+        print("%-9s %s%s" % (axis, question, "   -> %s" % answers[axis] if axis in answers else ""))
+        for name, meaning in options:
+            print("            %s %-13s %s" % ("*" if answers.get(axis) == name else " ", name, meaning))
+    left = [axis for axis in axes if axis not in answers]
+    if rows:
+        print("Recorded in %s and %s." % ((project / records.CONFIG_NAME).as_posix(), Path(os.path.relpath(taste)).as_posix()))
+    if left:
+        print("Still open: %s. Ask in the user's language, both options in plain words, and record each: `pfui.py calibrate %s --answer %s=<choice>`" % (", ".join(left), project.as_posix(), left[0]))
+    else:
+        print("Every question is answered. The directions differ on the bet, inside these answers.")
+    return 0
+
+
+def tokens_sync(argv: Sequence[str]) -> int:
+    """`pfui.py tokens sync`: bring a project's copy of the system styles up to date with their source."""
+    parser = argparse.ArgumentParser(prog="pfui.py tokens sync", description="Copy changed system styles into a project's styles/ folder and say which approvals that touches.")
+    parser.add_argument("path", help="Design project folder, e.g. designs/orders")
+    parser.add_argument("--from", dest="source", help="Design system folder (default designs/system, else the starter)")
+    parser.add_argument("--dry-run", action="store_true", help="Say what differs and write nothing")
+    args = parser.parse_args(list(argv))
+    project = Path(args.path)
+    config = records.load_config(project)
+    if config is None or not (project / "styles").is_dir():
+        print("ERROR: %s is not a prototype with its own styles/ folder" % project.as_posix(), file=sys.stderr)
+        return 2
+    origin = system_source(args.source)
+    differing: List[Tuple[Path, Path, str]] = []
+    for filename in SHARED_STYLES:
+        source = origin / filename
+        if not source.is_file() and filename in OPTIONAL_STYLES:
+            source = STARTER / "system" / filename
+        if not source.is_file():
+            print("ERROR: design system file missing: %s" % source, file=sys.stderr)
+            return 1
+        target = project / "styles" / filename
+        wanted = source.read_text(encoding="utf-8").replace("\r\n", "\n")
+        current = target.read_text(encoding="utf-8").replace("\r\n", "\n") if target.is_file() else None
+        if current != wanted:
+            differing.append((source, target, wanted))
+    if not differing:
+        print("%s/styles is current with %s" % (project.as_posix(), origin.as_posix()))
+        return 0
+    for source, target, _text in differing:
+        print("%s  %s  <- %s" % ("would update" if args.dry_run else "updated", target.as_posix(), source.as_posix()))
+    if args.dry_run:
+        return 0
+    for _source, target, text in differing:
+        design_tokens.write_text_lf(target, text)
+    system = dict(config.get("system") or {}) if isinstance(config.get("system"), dict) else {}
+    label = origin.resolve().as_posix()
+    try:
+        label = origin.resolve().relative_to(Path.cwd().resolve()).as_posix()
+    except ValueError:
+        if origin.resolve() == (STARTER / "system").resolve():
+            label = "prototype-first-ui starter %s" % skill_version()
+    system.update({"source": label, "copiedOn": dt.date.today().isoformat(), "files": ["styles/%s" % name for name in SHARED_STYLES]})
+    config["system"] = system
+    records.write_json(project / records.CONFIG_NAME, config)
+    status = review_ops.project_status(project, project.resolve().parent)
+    stale = [str(asset["path"]) for asset in status.get("assets", []) if asset.get("status") == "approved" and asset.get("approval") not in (None, "current")]  # type: ignore[union-attr]
+    if stale:
+        print("These were approved with the old styles and are no longer what was approved: %s. Look at them, then present them again with `pfui.py submit`." % ", ".join(stale))
+    print("Rendered pages changed: look at `pfui.py shots %s` before anything else." % project.as_posix())
+    return 0
+
+
+def cmd_migrate(args: argparse.Namespace) -> int:
+    root = Path(args.path or default_root())
+    if not root.exists():
+        print("ERROR: path not found: %s" % root, file=sys.stderr)
+        return 2
+    projects = records.find_projects(root)
+    if not projects:
+        print("No design projects under %s." % root.as_posix())
+        return 0
+    for project in projects:
+        shown = review_ops.shown_path(project)
+        try:
+            lines = review_ops.migrate_project(project, args.dry_run)
+        except records.RecordError as exc:
+            print("%s: %s" % (shown, exc), file=sys.stderr)
+            continue
+        if not lines:
+            print("%s: current" % shown)
+            continue
+        print("%s:%s" % (shown, " (dry run, nothing written)" if args.dry_run else ""))
+        for line in lines:
+            print("  %s" % line)
     return 0
 
 
@@ -1706,15 +2261,18 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument("--platform", choices=design_lint.PLATFORMS, default="web", help="Target platform: control sizes, touch targets, shell layout and lint thresholds")
     init.add_argument("--lang", default="en", help="BCP 47 language tag for <html lang>")
     init.add_argument("--system", help="Design system folder to copy styles from (default designs/system, else the starter)")
-    init.add_argument("--product", action="store_true", help="Also create ui-contract.json for the product UI gate")
-    init.add_argument("--profile", choices=["operational-strict", "marketing-approved", "content-approved", "mixed-approved"], help="Content profile for --product (default: operational-strict for app, marketing-approved for site)")
+    init.add_argument("--rigor", choices=records.RIGORS, help="sketch: a look to react to. standard (default): stops, review rounds and approval. strict: also ui-contract.json and the implementation gate")
+    init.add_argument("--product", action="store_true", help="Same as --rigor strict (the spelling before 6.0)")
+    init.add_argument("--profile", choices=PROFILES, help="Content profile for --rigor strict (default: operational-strict for app, marketing-approved for site)")
     init.add_argument("--change", action="store_true", help="A change to an aligned product: skip the brief, direction and language stops of a new product or redesign")
     init.add_argument("--force", action="store_true", help="Allow a non-empty folder; existing files are never overwritten")
     init.set_defaults(func=cmd_init)
 
-    serve = sub.add_parser("serve", help="Preview on 127.0.0.1 with the review harness")
+    serve = sub.add_parser("serve", help="Preview on 127.0.0.1 with the review workbench")
     serve.add_argument("path", nargs="?", help="Folder to serve (default designs/ or .)")
     serve.add_argument("--port", type=int, default=8765)
+    serve.add_argument("--open", action="store_true", help="Open the review workbench in the default browser")
+    serve.add_argument("--read-only", action="store_true", help="Show everything, accept no comment or decision")
     serve.add_argument("--verbose", action="store_true")
     serve.set_defaults(func=cmd_serve)
 
@@ -1744,8 +2302,43 @@ def build_parser() -> argparse.ArgumentParser:
     compare.add_argument("--out", default="compare.html", help="Side-by-side page to write (default compare.html)")
     compare.add_argument("--tolerance", type=int, default=16, help="Per-channel difference, of 255, below which two pixels count as equal (default 16)")
     compare.add_argument("--no-pixels", action="store_true", help="Only pair the files; skip the pixel measurement")
+    compare.add_argument("--fail-over", type=float, metavar="PERCENT", help="Exit 1 when a pair differs by more than this share of its pixels, or has no partner or no measurement")
     compare.add_argument("--json", action="store_true")
     compare.set_defaults(func=cmd_compare)
+
+    probe = sub.add_parser("probe", help="Open every state in a headless browser and measure it: sideways scroll, cut-off text, small targets, broken images, missing files, script errors")
+    probe.add_argument("path", help="Design project folder, e.g. designs/orders")
+    probe.add_argument("--page", action="append", help="Page to open, relative to the folder; repeat for several (default: every page)")
+    probe.add_argument("--sizes", default="390x844,1280x800", help="Viewports as WIDTHxHEIGHT (default 390x844,1280x800)")
+    probe.add_argument("--states", help="Comma-separated states of the one --page (default: all)")
+    probe.add_argument("--variants", help="Comma-separated variants of the one --page (default: all)")
+    probe.add_argument("--data", help="Comma-separated data sets of the one --page (default: all it declares)")
+    probe.add_argument("--themes", help="Comma-separated themes, light and/or dark (default: the page's own)")
+    probe.add_argument("--target", type=int, default=24, help="Smallest side of a control, in CSS pixels (default 24; 44 for touch-first products)")
+    probe.add_argument("--record", action="store_true", help="Keep new findings in review-log.json, where the workbench pins them to the page")
+    probe.add_argument("--browser", help="Path to a Chrome or Edge binary (default: the one doctor finds)")
+    probe.add_argument("--no-sandbox", action="store_true", help="Run the browser without its sandbox, for containers and root")
+    probe.add_argument("--json", action="store_true")
+    probe.set_defaults(func=cmd_probe)
+
+    verify = sub.add_parser("verify", help="check and probe as one exit code, for a pipeline or a last look before presenting")
+    verify.add_argument("path", help="Design project folder, e.g. designs/orders, or a folder of them, e.g. designs")
+    verify.add_argument("--final", action="store_true", help="Run check as a final sign-off")
+    verify.add_argument("--strict", action="store_true", help="Warnings fail check, and every probe finding fails, not only the serious ones")
+    verify.add_argument("--no-probe", action="store_true", help="Static checks only, where no browser exists")
+    verify.add_argument("--sizes", default="390x844,1280x800", help="Viewports as WIDTHxHEIGHT (default 390x844,1280x800)")
+    verify.add_argument("--target", type=int, default=24, help="Smallest side of a control, in CSS pixels (default 24)")
+    verify.add_argument("--browser", help="Path to a Chrome or Edge binary")
+    verify.add_argument("--no-sandbox", action="store_true", help="Run the browser without its sandbox, for containers and root")
+    verify.add_argument("--json", action="store_true")
+    verify.set_defaults(func=cmd_verify)
+
+    export = sub.add_parser("export", help="Write a folder that opens the review without a server, read-only, to send or archive")
+    export.add_argument("path", help="Design project folder, e.g. designs/orders")
+    export.add_argument("--out", help="Folder to write (default <path>/exports/review); an earlier export there is replaced")
+    export.add_argument("--no-shots", action="store_true", help="Leave the screenshots out")
+    export.add_argument("--zip", action="store_true", help="Also write <out>.zip")
+    export.set_defaults(func=cmd_export)
 
     check = sub.add_parser("check", help="Run all applicable static checks")
     check.add_argument("path", nargs="?", help="Root to check (default designs/ or .)")
@@ -1756,11 +2349,95 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--json", action="store_true")
     check.set_defaults(func=cmd_check)
 
+    project_help = "Design project folder, e.g. designs/orders"
+
+    stop = sub.add_parser("stop", help="Record the user's words at a stop: the brief confirmed, or a direction chosen")
+    stop.add_argument("path", help=project_help)
+    stop.add_argument("stop", choices=["brief", "direction"])
+    stop.add_argument("--evidence", help="The user's own words, or a reference to them")
+    stop.add_argument("--chosen", help="For direction: the name of the direction they chose")
+    stop.set_defaults(func=cmd_stop)
+
+    submit = sub.add_parser("submit", help="Present files to the user as a review round: check, record what is shown, screenshot it")
+    submit.add_argument("path", help=project_help)
+    submit.add_argument("--asset", action="append", help="Reviewed file to present, relative to the project; repeat for several (default: the one file with something new)")
+    submit.add_argument("--all", action="store_true", help="Present every file that has something new")
+    submit.add_argument("--note", help="What you built or changed and what the user should look at, in their language")
+    submit.add_argument("--question", action="append", help="A decision only the user can make; repeat for several")
+    submit.add_argument("--no-shots", action="store_true", help="Do not screenshot the round")
+    submit.add_argument("--browser", help="Path to a Chrome or Edge binary (default: the one doctor finds)")
+    submit.add_argument("--no-sandbox", action="store_true", help="Run the browser without its sandbox, for containers and root")
+    submit.set_defaults(func=cmd_submit)
+
+    revise = sub.add_parser("revise", help="Record that the user asked for changes to what was presented")
+    revise.add_argument("path", help=project_help)
+    revise.add_argument("--asset", action="append", help="Reviewed file (default: every file waiting for review)")
+    revise.add_argument("--evidence", help="The user's own words; they are kept as a comment to answer")
+    revise.set_defaults(func=cmd_revise)
+
     approve = sub.add_parser("approve", help="Record the user's approval of one deliverable and fingerprint the files it covers")
-    approve.add_argument("path", help="Design project folder, e.g. designs/orders")
+    approve.add_argument("path", help=project_help)
     approve.add_argument("--asset", help="Reviewed file, relative to the project (default: the one file waiting for review)")
     approve.add_argument("--evidence", help="The user's own words approving this exact deliverable, or a reference to them. Never praise, and never your own judgement")
     approve.set_defaults(func=cmd_approve)
+
+    comment = sub.add_parser("comment", help="Record a comment the user made in conversation, or a finding of your own")
+    comment.add_argument("path", help=project_help)
+    comment.add_argument("--text", required=True, help="The comment, in the words it was given")
+    comment.add_argument("--asset", help="Reviewed file it is about (default: the round as a whole)")
+    comment.add_argument("--state", help="State it was seen in")
+    comment.add_argument("--variant", help="Variant it was seen in")
+    comment.add_argument("--data", help="Data set it was seen with")
+    comment.add_argument("--by", choices=["user", "agent"], default="user", help="Whose it is (default user)")
+    comment.add_argument("--severity", choices=review_ops.SEVERITIES, help="For a finding: p0 blocks, p3 is polish")
+    comment.set_defaults(func=cmd_comment)
+
+    feedback = sub.add_parser("feedback", help="List comments that still need an answer")
+    feedback.add_argument("path", help=project_help)
+    feedback.add_argument("--all", action="store_true", help="Include answered and closed comments")
+    feedback.add_argument("--json", action="store_true")
+    feedback.set_defaults(func=cmd_feedback)
+
+    resolve = sub.add_parser("resolve", help="Answer comments: what changed, or why nothing did")
+    resolve.add_argument("path", help=project_help)
+    resolve.add_argument("ids", nargs="+", help="Comment ids, e.g. c3 c4")
+    resolve.add_argument("--note", help="What you changed for it, or with --decline why you did not")
+    resolve.add_argument("--decline", action="store_true", help="Nothing changed; the note says why")
+    resolve.set_defaults(func=cmd_resolve)
+
+    screen = sub.add_parser("screen", help="Add a screen to a project, or list its screens and flows")
+    screen.add_argument("action", choices=["add", "list"])
+    screen.add_argument("path", help=project_help)
+    screen.add_argument("id", nargs="?", help="Screen id, lowercase with hyphens, e.g. order-detail")
+    screen.add_argument("--title", help="The screen's name as people read it")
+    screen.add_argument("--page", help="Its HTML file (default <id>.html); an existing page is registered as it is")
+    screen.add_argument("--from", dest="source", help="Page to copy when the new one does not exist (default: the first screen)")
+    screen.set_defaults(func=cmd_screen)
+
+    rigor = sub.add_parser("rigor", help="Show or raise how carefully a project is run: sketch, standard, strict")
+    rigor.add_argument("path", help=project_help)
+    rigor.add_argument("level", nargs="?", choices=records.RIGORS)
+    rigor.add_argument("--profile", choices=PROFILES, help="Content profile when raising to strict")
+    rigor.set_defaults(func=cmd_rigor)
+
+    brand = sub.add_parser("brand", help="Show or record the brand decisions the starter cannot make: accent colour and voice")
+    brand.add_argument("path", help=project_help)
+    brand.add_argument("--accent", help="What was decided about the accent colour, and by whom")
+    brand.add_argument("--voice", help="How the product speaks, in a few words")
+    brand.add_argument("--json", action="store_true")
+    brand.set_defaults(func=cmd_brand)
+
+    calibrate = sub.add_parser("calibrate", help="Six either/or taste questions for the user, and where their answers are kept")
+    calibrate.add_argument("path", help=project_help)
+    calibrate.add_argument("--answer", action="append", metavar="AXIS=CHOICE", help="Record one answer; repeat for several")
+    calibrate.add_argument("--words", help="What the user said, when they gave a reason")
+    calibrate.add_argument("--json", action="store_true")
+    calibrate.set_defaults(func=cmd_calibrate)
+
+    migrate = sub.add_parser("migrate", help="Bring the records of projects made before 6.0 to the current ones")
+    migrate.add_argument("path", nargs="?", help="Root to scan (default designs/ or .)")
+    migrate.add_argument("--dry-run", action="store_true", help="Say what would change and write nothing")
+    migrate.set_defaults(func=cmd_migrate)
 
     for name, module in PASSTHROUGH.items():
         sub.add_parser(name, help="Pass-through to %s.py" % module, add_help=False)

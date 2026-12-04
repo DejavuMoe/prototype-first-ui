@@ -2,9 +2,8 @@
 
 [English](README.md)
 
-面向通用 AI Agent 的技能，帮助产品做出好用、有品位的界面。它不是一套风格包，
-而是从少数第一性原理出发推导（注意力稀缺、频率决定一切、界面是对话、为真实内容设计、
-平台已经解决过、品味就是做出决定、只说验证过的），并在进入生产之前，
+面向通用 AI Agent 的技能，帮助产品做出好用、有品位的界面。它不是一套风格包：
+它从人如何感知和操作出发做判断，并在进入生产之前，
 先在渲染出来的原型上把结果证明给你看。
 
 它可以伴随产品的整个生命周期：
@@ -38,7 +37,7 @@
 - **每个模式一页。** [工作流](references/workflow.md)只负责分流，指向十二份短的操作页；
   每页写明 Agent 负责什么、步骤、可核对的完成条件和汇报内容。新会话用 `pfui.py status`
   就知道自己在哪一页。
-- **七条第一性原理**：所有规则都由它们推导，遇到规则没覆盖的情况也能自己推理。
+- **七条原则**：规则背后的依据，遇到规则没覆盖的情况也能自己推理。
 - **新产品或推翻重做时停四次**：确认定题、从两三个真实方向里选一个、冻结设计语言
   （一张实时规范页加一个做到位的界面）、再铺开其余界面。`pfui.py check` 会报出越过停顿的工作。
 - **用大白话评审**：预览链接、带状态表的变更说明，以及不懂设计也能回答的问题。
@@ -89,12 +88,14 @@ S=.agents/skills/prototype-first-ui/scripts
 python $S/pfui.py doctor                                   # 这台机器能验证什么？
 python $S/pfui.py init system --name "Harbor"              # 令牌、组件、预览页
 python $S/pfui.py init app --name "Orders" --platform ios  # 原型骨架：状态、数据集、动效令牌、规范页
-python $S/pfui.py serve designs                            # http://127.0.0.1:8765/__pfui/review.html
+python $S/pfui.py serve designs --open                     # 评审工作台，http://127.0.0.1:8765/__pfui/
 python $S/pfui.py check                                    # 记录、令牌、对比度、lint
 ```
 
-审阅台可以把任意页面切到每个状态、变体、数据集、主题、平台和宽度，
-以四分之一速度或减弱模式播放动效，并重播入场动画：
+AI 按"轮"提交工作（`pfui.py submit`），你在评审工作台里看：切换状态、变体、
+数据集、主题、平台和宽度，以四分之一速度或减弱模式播放动效，查看和上一轮相比
+改了什么，点一下画面上的元素写批注，然后批准或要求修改。工作台有中文界面。
+每个状态也有固定的地址：
 
 ```text
 index.html?state=empty&theme=dark&platform=ios
@@ -132,12 +133,17 @@ $prototype-first-ui explore
 | `pfui.py doctor` | Git、浏览器、自动化、技术栈（框架、组件库与动效库）、令牌来源 |
 | `pfui.py status` | 交付物、审阅状态、下一步该谁行动以及下一条命令 |
 | `pfui.py init system\|app\|site` | 起步系统或原型骨架；文案以 `{{slot}}` 留作待决内容 |
-| `pfui.py serve` | 本地预览和审阅台：状态、变体、数据集、主题、平台、宽度、慢放与减弱动效、总览视图 |
+| `pfui.py serve` | 本地预览和评审工作台：项目、每一轮、两轮之间的变化、全部状态、钉在元素上的批注、批准与修改决定 |
+| `pfui.py stop`、`submit`、`feedback`、`resolve` | AI 一侧的评审动作：登记简报和方向、提交一轮、读取批注、逐条回复 |
+| `pfui.py rigor`、`screen`、`migrate` | 项目走多重的流程（`sketch`、`standard`、`strict`）；添加界面；升级 5.x 的记录 |
+| `pfui.py calibrate`、`brand` | 六个二选一的口味问题并保存回答；主色和语气这两个品牌决定 |
 | `pfui.py check [--final]` | 审阅记录、UI 契约、来源、文案清单、令牌对比度、lint |
-| `pfui.py tokens check\|build\|ramp\|contrast` | DTCG 令牌转 CSS、iOS 资源目录与 Swift、Android 资源、Flutter |
+| `pfui.py tokens check\|build\|ramp\|contrast\|accent\|sync` | DTCG 令牌转 CSS、iOS 资源目录与 Swift、Android 资源、Flutter |
 | `pfui.py lint` | 可访问名称、焦点、对比度、触控尺寸、字体与色彩纪律、动效工艺（ease-in、scale(0)、过长时长、布局属性过渡、未限定的 hover）、占位符、资源 |
 | `pfui.py shots` | 用本机 Chrome 或 Edge 截下每个状态、宽度、主题和数据集，并拼成全览图 |
-| `pfui.py approve` | 登记用户的批准，并为它覆盖的文件记录内容指纹 |
+| `pfui.py probe`、`verify` | 逐个状态量渲染后的页面（横向滚动、文字被截断、挤在一起的小按钮、缺图缺文件、脚本报错），并指出是哪个元素；`check` 加 `probe` 合成一个退出码，附 Woodpecker 和 GitHub Actions 的 CI 模板 |
+| `pfui.py export` | 把评审导出成不需要服务器就能打开的只读文件夹，用于发送或存档 |
+| `pfui.py approve`、`revise` | 登记用户在对话里给出的决定；批准时为它覆盖的文件记录内容指纹 |
 | `pfui.py content`、`pfui.py gate` | 渲染文案清单和生产 UI 门禁 |
 
 完整说明见[工具参考](references/tooling.md)。

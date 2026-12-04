@@ -15,6 +15,7 @@ from typing import Dict, List, Optional
 EXPECTED = [
     "content-audit",
     "workflow-gates",
+    "approval-fingerprint",
     "package-validation",
     "javascript-syntax",
     "project-scaffold",
@@ -22,6 +23,10 @@ EXPECTED = [
     "design-lint",
     "starter-quality",
     "pfui-cli",
+    "review-rounds",
+    "review-workbench",
+    "project-decisions",
+    "rendered-probe",
 ]
 
 def command_version(command: List[str]) -> Optional[str]:

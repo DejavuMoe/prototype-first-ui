@@ -894,6 +894,19 @@
     .dialog__footer .btn { flex: 1; }
   }
 
+  /* Copy that is not decided yet, drawn by kit.js so it reads as a gap and not as text. */
+  .slot {
+    padding: 0 var(--space-1);
+    border: 1px dashed var(--color-border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--color-bg-sunken);
+    color: var(--color-text-tertiary);
+    font-style: normal;
+    font-weight: var(--font-weight-regular);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
   @keyframes pfui-spin { to { transform: rotate(360deg); } }
   @keyframes pfui-shimmer { from { background-position: 100% 50%; } to { background-position: 0 50%; } }
   @keyframes pfui-rise { from { opacity: 0; transform: translateY(8px) scale(0.97); } }

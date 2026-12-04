@@ -9,6 +9,8 @@ Standard library only. Commands:
             Swift constants, Android resources, and Flutter constants from one
             token source.
   ramp      Generate an OKLCH lightness ramp for one hue (DTCG JSON or CSS).
+  accent    Re-colour the ramp the accent tokens point at, rebuild and re-check.
+  sync      Bring a project's copy of the system styles up to date.
   contrast  Report the WCAG 2 contrast ratio of two colors or token paths.
 
 Conventions beyond the DTCG format (other DTCG tools ignore them):
@@ -1535,6 +1537,20 @@ def build_parser() -> argparse.ArgumentParser:
     ramp.add_argument("--format", choices=["dtcg", "css"], default="dtcg")
     ramp.set_defaults(func=cmd_ramp)
 
+    accent = sub.add_parser("accent", help="Re-colour the accent ramp from a hue, rebuild the CSS and re-check contrast")
+    accent.add_argument("tokens", nargs="?", help="Token file (default designs/system/tokens.json)")
+    accent.add_argument("--hue", type=float, required=True, help="OKLCH hue in degrees: 25 red, 70 amber, 145 green, 200 teal, 258 blue, 300 violet")
+    accent.add_argument("--chroma", type=float, default=0.16, help="Peak chroma before sRGB gamut mapping (0.05 muted, 0.16 default, 0.22 vivid)")
+    accent.add_argument("--hue-shift", type=float, default=0.0, help="Degrees of hue drift from lightest to darkest")
+    accent.add_argument("--dry-run", action="store_true", help="Show the new ramp and write nothing")
+    accent.set_defaults(func=cmd_accent)
+
+    sync = sub.add_parser("sync", help="Copy changed system styles into a project's styles/ and name the approvals that touches")
+    sync.add_argument("path", help="Design project folder, e.g. designs/orders")
+    sync.add_argument("--from", dest="source", help="Design system folder (default designs/system, else the starter)")
+    sync.add_argument("--dry-run", action="store_true", help="Say what differs and write nothing")
+    sync.set_defaults(func=cmd_sync)
+
     contrast = sub.add_parser("contrast", help="WCAG 2 contrast of two colors or token paths")
     contrast.add_argument("foreground")
     contrast.add_argument("background")
@@ -1543,6 +1559,67 @@ def build_parser() -> argparse.ArgumentParser:
     contrast.add_argument("--min", type=float, default=4.5, help="Exit 1 below this ratio")
     contrast.set_defaults(func=cmd_contrast)
     return parser
+
+
+def cmd_accent(args: argparse.Namespace) -> int:
+    """Re-colour the ramp the accent tokens point at, rebuild the CSS and say which contrast pairs no longer hold."""
+    source = token_source(args.tokens)
+    if source is None:
+        return 2
+    try:
+        data = json.loads(source.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print("ERROR: cannot read %s: %s" % (source, exc), file=sys.stderr)
+        return 2
+    accent = data.get("color", {}).get("accent", {}).get("default", {}) if isinstance(data.get("color"), dict) else {}
+    alias = ALIAS.match(str(accent.get("$value", ""))) if isinstance(accent, dict) else None
+    parts = alias.group(1).split(".") if alias else []
+    ramp = data["color"].get(parts[1]) if len(parts) == 3 and parts[0] == "color" and isinstance(data["color"].get(parts[1]), dict) else None
+    steps = sorted(int(key) for key in ramp if key.isdigit()) if ramp else []
+    if not steps:
+        print("ERROR: color.accent.default in %s does not point at a step of a colour ramp (for example {color.blue.600}), so there is no ramp to re-colour." % source, file=sys.stderr)
+        return 1
+    before = {str(step): ramp[str(step)].get("$value") for step in steps}
+    for entry in generate_ramp(args.hue, args.chroma, steps, args.hue_shift):
+        ramp[str(entry["step"])] = {"$value": entry["hex"], "$description": "oklch(%.3f %.3f %.1f)" % (entry["l"], entry["c"], entry["h"])}
+    ramp["$description"] = "Accent ramp, hue %s, chroma %s. Set with `pfui.py tokens accent`." % (number_text(args.hue), number_text(args.chroma))
+    report = None
+    if args.dry_run:
+        print("Would re-colour color.%s in %s (hue %s, chroma %s):" % (parts[1], source, number_text(args.hue), number_text(args.chroma)))
+    else:
+        write_text_lf(source, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+        print("Re-coloured color.%s in %s (hue %s, chroma %s):" % (parts[1], source, number_text(args.hue), number_text(args.chroma)))
+    for step in steps:
+        print("  %-4s %s -> %s" % (step, before[str(step)], ramp[str(step)]["$value"]))
+    if args.dry_run:
+        return 0
+    if (source.parent / "tokens.css").is_file():
+        written, report = build_tokens(source, source.parent, ["css"])
+        for path in written:
+            print("Wrote %s" % path)
+    else:
+        report = check_tokens(source)
+    failures = [item for item in report["contrast"] if item["status"] != "pass"]  # type: ignore[union-attr]
+    if report["errors"] or failures:
+        for message in report["errors"]:  # type: ignore[union-attr]
+            print("ERROR: %s" % message, file=sys.stderr)
+        for item in failures:
+            print("FAIL %-8s %s on %s  %s:1 (min %s)" % (item["mode"], item["fg"], item["bg"], item["ratio"], item["min"]), file=sys.stderr)
+        print(
+            "The ramp is written, and %d declared contrast pair(s) no longer hold with it. Re-point the failing token to a darker or lighter step of the ramp, "
+            "or run this again with a lower --chroma or another --hue; `pfui.py tokens check` shows every pair." % len(failures),
+            file=sys.stderr,
+        )
+        return 1
+    print("All %d declared contrast checks still pass. Projects that copied these styles keep their copy until `pfui.py tokens sync <project>`." % len(report["contrast"]))  # type: ignore[arg-type]
+    return 0
+
+
+def cmd_sync(args: argparse.Namespace) -> int:
+    """A project's copy of the styles is a project record, so pfui.py does the work."""
+    import pfui  # noqa: PLC0415 - pfui imports this module; the other direction only at call time
+
+    return int(pfui.tokens_sync([args.path] + (["--from", args.source] if args.source else []) + (["--dry-run"] if args.dry_run else [])))
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:

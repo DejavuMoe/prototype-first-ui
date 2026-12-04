@@ -1,22 +1,22 @@
 ---
 name: prototype-first-ui
 description: >-
-  Design, prototype and refine product interfaces from first principles, across
-  the whole lifecycle: an idea with no interface, improving or fully redesigning
-  an existing one, bringing a product under a prototype, and keeping prototype
-  and code in step. Covers web apps, sites and landing pages, dashboards, iOS,
-  Android, desktop, browser extensions and CLI/TUI. Explores divergent variants,
-  crafts interaction, motion and gestures, uses the web platform's native
-  elements, stress-tests with worst-case data and critiques the rendered result.
-  Use for UI/UX design or redesign, prototypes, "show me options", "make it
-  look or feel better", animation, drag and sheets, design, motion or copy
-  review, edge cases, design tokens and components, and front-end polish. Skip
-  backend-only work, slide decks, documents, print and email.
+  Design, prototype and refine product interfaces across the whole lifecycle:
+  an idea with no interface, improving or fully redesigning an existing one,
+  bringing a product under a prototype, and keeping prototype and code in step.
+  Covers web apps, sites and landing pages, dashboards, iOS, Android, desktop,
+  browser extensions and CLI/TUI. Explores divergent variants, crafts
+  interaction, motion and gestures, uses the web platform's native elements,
+  stress-tests with worst-case data and critiques the rendered result. Use for
+  UI/UX design or redesign, prototypes, "show me options", "make it look or
+  feel better", animation, drag and sheets, design, motion or copy review, edge
+  cases, design tokens and components, and front-end polish. Skip backend-only
+  work, slide decks, documents, print and email.
 license: MIT
 compatibility: Any file-capable agent. Optional Python 3.9+ (standard library) for checks and scaffolds, Git for product UI gates, and a browser or native runtime for rendered review.
 metadata:
   author: "DejavuMoe"
-  version: "5.0.0"
+  version: "6.2.0"
   standard: "agentskills.io"
 ---
 
@@ -29,7 +29,7 @@ by proving the result on a rendered prototype before it reaches production.
 `<skill>` is this skill's folder. Tools run as
 `python <skill>/scripts/pfui.py <command>` (Python 3.9+, optional).
 
-## First principles
+## Principles
 
 Every rule in the references follows from these. When a rule does not fit the
 case, go back to the principle; when two conflict, the earlier one wins.
@@ -70,22 +70,29 @@ Open the one you are in; `pfui.py status` names it when a session starts cold.
 
 ## A new product or a redesign has four stops
 
-Each stop ends with the user's answer. Never build past one on a guess;
-`pfui.py check` reports work that ran ahead of a stop.
+Each stop ends with the user's answer, recorded in their words. Never build
+past one on a guess: `pfui.py submit` refuses to present work that ran ahead of
+a stop, and `pfui.py check` reports it.
 
 1. **Brief.** Propose it from what exists: what the product is, who uses it
    and how often, the question the first view answers, the screens, what is
-   left out. Ask only what changes the design. *Stop: the user confirms or
-   corrects it.*
-2. **Directions.** Two or three, each a whole position that differs in
+   left out, written into the project's `brief.md`. Ask only what changes the
+   design. *Stop: the user confirms or corrects it* (`pfui.py stop <project>
+   brief`).
+2. **Directions.** First ask the taste questions `designs/taste.md` does not
+   already answer (`pfui.py calibrate`: six either/or choices in plain words).
+   Then two or three directions, each a whole position that differs in
    structure and in look, on the same key screen with the same data, at full
    size, in the ready state only. Each has a name, the bet it makes and what
    it gives up. Say which you would choose and why. *Stop: the user picks one
-   or combines them.* Delete the rest; record the choice and the reasons in
-   `foundations.md` and `designs/taste.md`.
+   or combines them* (`pfui.py stop <project> direction --chosen <name>`).
+   Delete the rest; record the reasons in `foundations.md` and
+   `designs/taste.md`.
 3. **Language.** Turn the choice into the
    [spec page](references/design-system.md#the-spec-page) and finish the key
-   screen: every state, the worst case, motion, both themes. *Stop: the user
+   screen: every state, the worst case, motion, both themes. The accent
+   colour and the voice are the user's to decide (`pfui.py brand`); the
+   language is never presented in a colour nobody chose. *Stop: the user
    approves the language.* From here the scale is closed.
 4. **Screens.** Build the rest from what the spec page holds; anything missing
    goes there first. *Stop: the user approves the exact prototype.* Only then
@@ -93,6 +100,36 @@ Each stop ends with the user's answer. Never build past one on a guess;
 
 A change to an aligned product goes straight to the last stop. The prototype is
 edited in place and Git is its history: no folder per revision.
+
+How much of this a project carries is its **rigor**, set at `init` and changed
+with `pfui.py rigor`: `sketch` is a look to react to, with no stops and no
+approval; `standard` (the default) is the four stops, review rounds and
+fingerprinted approval; `strict` adds `ui-contract.json`, the content inventory
+and the implementation gate, for work that will be built into a product. Start
+at the lowest level that is honest about where the work is going, and raise it
+when that changes.
+
+## Review happens in rounds
+
+A round is one presentation of named files to the user, and it is the only way
+work reaches them.
+
+1. `pfui.py submit <project> --asset <file> --note "..." --question "..."`
+   records the round: what is shown, your change note, the questions you need
+   answered, screenshots of every state, and what changed since the round
+   before. It refuses while a stop is unrecorded, while the user's comments
+   are unanswered, or while `check` reports an error in what is being shown.
+2. The user reviews in the workbench that `pfui.py serve` opens: they switch
+   states, widths, themes and data, read what changed since the last round,
+   pin comments to elements, and approve or ask for changes there. Those
+   buttons are theirs. You never click approve or confirm in the workbench,
+   and you never record an approval the user did not give in this
+   conversation or in the workbench.
+3. `pfui.py feedback <project>` lists what they said. Change the prototype,
+   answer every comment with `pfui.py resolve <project> <id> --note "what
+   changed"` (or `--decline` with the reason), and submit the next round.
+4. Approval covers the exact files of the round it was given in. An edit
+   afterwards sends the file back to `needs-review`.
 
 ## The loop, for every task
 
@@ -109,18 +146,23 @@ edited in place and Git is its history: no folder per revision.
 4. **Build** the smallest complete prototype on the existing system (or
    `pfui.py init <kind>`). Native elements first, real states, synthetic
    fixtures, every visible string traced to evidence or approved copy;
-   unresolved text stays a `{{slot}}`. When a change adds a token, a component
+   unresolved text stays a `{{slot}}`. Presses that should do something
+   (open a dialog, save, switch a tab, move to another state) are wired with
+   the kit's `data-kit-*` attributes, so the prototype answers when used. When a change adds a token, a component
    or a rule, the spec page changes with it.
 5. **Refine** in order: states and press feedback; keyboard and touch; motion
    that passes the gate; then worst-case data, fixing what breaks.
 6. **Render and check.** Look at the rendered result before any tool output:
    with Chrome or Edge, `pfui.py shots` captures every state and packs them
    into a contact sheet, so read the sheet first and open only the screenshots
-   that look wrong. Then run `pfui.py check`, and go through the
+   that look wrong. `pfui.py probe` measures each state as rendered
+   (sideways scroll, cut-off text, crowded small controls, missing images and
+   files, script errors). Then run `pfui.py check`, and go through the
    [critique](references/design-quality.md#critique-protocol): settle what has
    a yes-or-no answer yourself, and turn the rest into questions for the user.
    Never skip this.
-7. **Deliver** with the report below. A design change stops at `needs-review`.
+7. **Deliver** with `pfui.py submit` and the report below. A design change
+   stops at `needs-review` until the user decides.
 
 ## Triage
 
@@ -182,14 +224,16 @@ Assume the reviewer is not a designer or an engineer until they show otherwise.
 
 - No jargon, or the term explained in passing. Every choice comes with what
   each option leads to and the one you recommend.
-- Each review hands over three things: the preview link and what to switch on
-  it (states, theme, phone width, worst-case data); a change note with a state
-  table and what is simulated; and five to eight questions anyone can answer by
-  looking ("What did you notice first?", "Where did you hesitate?").
+- Each round hands over three things: the workbench link (`pfui.py serve`
+  prints it) and what to look at there; a change note saying what is new, what
+  is simulated and what you are unsure of; and three to eight questions anyone
+  can answer by looking ("What did you notice first?", "Where did you
+  hesitate?"). The note and the questions go into `submit`, so the workbench
+  shows them beside the screens.
 - A vague reaction ("this feels off") is evidence. Turn it into one or two
   concrete candidates and confirm before changing anything.
 - Give the reason behind one or two decisions each round, tied to what is on
-  screen. No lectures.
+  screen.
 
 ## Defaults worth knowing without opening a file
 
@@ -238,14 +282,20 @@ Details in [tooling](references/tooling.md).
 
 | Command | Use |
 |---|---|
-| `pfui.py doctor` / `status` | What this machine can verify; each deliverable, its stop, who acts next and the next command |
-| `pfui.py init system\|app\|site --name N [--platform ...] [--product]` | Starter system, or a prototype shell with states, data sets and its spec page |
-| `pfui.py serve [dir]` | Localhost review harness: `?state=`, `?variant=`, `?data=worst`, `&theme=dark`, `&motion=slow\|reduce` |
-| `pfui.py shots <project>` | Every state at phone and desktop width, per data set and theme, as named screenshots plus contact sheets |
-| `pfui.py check [dir] [--final]` | Stops in order, review records and stale approvals, contracts, content, token contrast, design lint |
-| `pfui.py compare <prototype-shots> <production-shots>` | Prototype and production screenshots as pairs, with the share of pixels that differ |
-| `pfui.py approve <project> --evidence "..."` | Record the user's approval and fingerprint the files it covers |
-| `pfui.py tokens ...` / `lint` / `content ...` / `gate ...` | Token builds; static rules; rendered-copy inventory; approval gates |
+| `pfui.py doctor` / `status` | What this machine can verify; each project, its stop, who acts next, the next command |
+| `pfui.py init system\|app\|site --name N` | Starter system, or a prototype shell with states, data sets, spec page and `brief.md` |
+| `pfui.py serve [dir] [--open]` | The review workbench on localhost |
+| `pfui.py stop <project> brief\|direction --evidence "..."` | Record the user's answer at the first two stops |
+| `pfui.py submit <project> --asset F --note "..."` | Present a round: screenshots, what changed, your note and questions |
+| `pfui.py feedback <project>` / `resolve <project> <id> --note "..."` | Read the user's comments; answer each after changing the prototype |
+| `pfui.py approve` / `revise <project> --asset F --evidence "..."` | Record a decision given in conversation, in the user's words |
+| `pfui.py screen add` / `rigor` / `calibrate` / `brand` / `migrate` | Add a screen; set the rigor; taste questions; accent and voice; upgrade 5.x records |
+| `pfui.py shots <project>` | Every state, size, data set and theme as screenshots plus contact sheets |
+| `pfui.py probe <project> [--record]` | Measure every rendered state and name the element at fault |
+| `pfui.py check [dir] [--final]` / `verify <project>` | Stops, records, stale approvals, contracts, content, contrast, lint; with `probe`, as one exit code |
+| `pfui.py compare <prototype-shots> <production-shots>` | Screenshot pairs with the share of pixels that differ |
+| `pfui.py export <project>` | The review as a read-only folder that opens without a server |
+| `pfui.py tokens ...` / `lint` / `content ...` / `gate ...` | Token builds, accent and sync; static rules; copy inventory; approval gates |
 
 Without Python, follow the same steps by hand. Without a browser, deliver a
 draft, keep it `needs-review` and list what was not seen
@@ -258,8 +308,10 @@ Create only what the task needs; reuse existing paths and formats.
 | Record | Purpose |
 |---|---|
 | `designs/system/` | Only when the project has no system: tokens, components, `foundations.md` |
-| `designs/<deliverable>/` | Prototype source, its spec page `system.html`, fixtures (`demo`, `worst`), `pfui.json` |
+| `designs/<project>/` | Prototype source, its spec page `system.html`, fixtures (`demo`, `worst`), and `pfui.json`: name, platform, rigor, the recorded stops, screens and flows |
+| `brief.md` | What is being built and for whom, as the user confirmed it |
 | `design-review.json` | Status per file, real approval evidence and the fingerprint of what was approved ([contract](references/design-review.md)) |
+| `review-log.json`, `screenshots/rounds/` | Each round as presented, the user's comments with your replies, and every decision, written by the tools only |
 | `ui-contract.json`, `content-inventory.json`, `docs/ui/capabilities.md` | Product UI: prototype-to-production mapping, classified copy, evidenced behavior |
 | `design-sources.json` | External inputs: role, trust, license |
 | `designs/taste.md` | What the reviewer chose and rejected, in their words ([template](assets/taste.template.md)) |
@@ -269,7 +321,7 @@ session logs or prompt archives.
 
 ## Report
 
-- **Deliverable**: paths and preview URLs per state, variant and data set.
+- **Deliverable**: the round number, the files in it and the workbench link.
 - **Decisions**: the direction and the choices that affect use.
 - **Repairs made directly**: each defect, its standard and the commit.
 - **Checked**: what ran and what it found (sizes, themes, states, data sets,

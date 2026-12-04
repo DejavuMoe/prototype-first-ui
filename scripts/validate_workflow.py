@@ -17,6 +17,7 @@ import sys
 from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from content_audit import validate_inventory
+import pfui_records
 
 CONTENT_PROFILES = {
     "operational-strict",
@@ -139,11 +140,28 @@ def allowed_design_path(path: str, allow_constraints: bool, allow_agents: bool) 
     return False
 
 
+def project_argument(args: argparse.Namespace, *, required: bool = True) -> Optional[str]:
+    """The design project a gate is about: the first argument, or --project-dir as written before 6.0."""
+    value = getattr(args, "project", None) or getattr(args, "project_dir", None)
+    if required and not value:
+        raise SystemExit("ERROR: name the design project, for example `pfui.py gate %s designs/orders`" % args.command)
+    return value
+
+
+def asset_argument(args: argparse.Namespace, *, required: bool = True) -> Optional[str]:
+    """The reviewed file a gate is about: --asset, or --asset-path as written before 6.0."""
+    value = getattr(args, "asset", None) or getattr(args, "asset_path", None)
+    if required and not value:
+        raise SystemExit("ERROR: name the reviewed file with --asset, for example --asset index.html")
+    return value
+
+
 def cmd_structure(args: argparse.Namespace) -> int:
     repo = Path(args.repo).resolve()
     required = [repo / "AGENTS.md", repo / "docs" / "product" / "constraints.md"]
-    if args.project_dir:
-        project = (repo / args.project_dir).resolve() if not Path(args.project_dir).is_absolute() else Path(args.project_dir).resolve()
+    named = project_argument(args, required=False)
+    if named:
+        project = (repo / named).resolve() if not Path(named).is_absolute() else Path(named).resolve()
         required.extend(
             [
                 project / "design-review.json",
@@ -211,6 +229,8 @@ def approved_asset(data: object, asset_path: str) -> Tuple[str, Dict[str, object
 
 REVIEW_STATUSES = {"draft", "needs-review", "changes-requested", "approved"}
 FINGERPRINT_ALGORITHM = "sha256"
+# What an approval covers when no contract surface maps the file: the file and every local file it loads.
+SCOPE_LOADED = "loaded"
 SPEC_PAGE = "system.html"
 HEX_DIGEST = re.compile(r"[0-9a-f]{64}")
 
@@ -254,11 +274,18 @@ def surface_for_asset(contract: object, asset_path: str) -> Optional[Dict[str, o
     return matches[0] if len(matches) == 1 else None
 
 
-def reviewed_files(project: Path, asset_path: str, contract: object) -> Tuple[List[str], Optional[str]]:
-    """Files an approval of this asset covers, and the hash of its prototype mapping."""
+def reviewed_files(project: Path, asset_path: str, contract: object, scope: Optional[str] = None) -> Tuple[List[str], Optional[str]]:
+    """Files an approval of this asset covers, and the hash of its prototype mapping.
+
+    A contract surface names its files itself. Without one, scope `loaded` adds every local file the page
+    loads (stylesheets, scripts, images); approvals from before 6.0 carry no scope and cover the page alone.
+    A fingerprint taken with scope `loaded` keeps that meaning when a contract later maps the page.
+    """
     surface = surface_for_asset(contract, asset_path)
-    if surface is None:
+    if surface is None or scope == SCOPE_LOADED:
         files = {asset_path}
+        if scope == SCOPE_LOADED:
+            files.update(pfui_records.loaded_files(project, asset_path))
         if asset_path == SPEC_PAGE:
             # The language is the page plus the system styles it reads its values from.
             try:
@@ -289,12 +316,14 @@ def reviewed_file(project: Path, relative: str) -> Path:
 
 def build_fingerprint(project: Path, asset_path: str, contract: object) -> Dict[str, object]:
     """Content hashes of everything an approval covers. Raises ValueError when a file cannot be frozen."""
-    files, mapping = reviewed_files(project, asset_path, contract)
-    return {
-        "algorithm": FINGERPRINT_ALGORITHM,
-        "files": {relative: content_hash(reviewed_file(project, relative)) for relative in files},
-        "mapping": mapping,
-    }
+    mapped = surface_for_asset(contract, asset_path) is not None
+    files, mapping = reviewed_files(project, asset_path, contract, None if mapped else SCOPE_LOADED)
+    fingerprint: Dict[str, object] = {"algorithm": FINGERPRINT_ALGORITHM}
+    if not mapped:
+        fingerprint["scope"] = SCOPE_LOADED
+    fingerprint["files"] = {relative: content_hash(reviewed_file(project, relative)) for relative in files}
+    fingerprint["mapping"] = mapping
+    return fingerprint
 
 
 def fingerprint_shape_errors(value: object) -> List[str]:
@@ -303,6 +332,8 @@ def fingerprint_shape_errors(value: object) -> List[str]:
     errors: List[str] = []
     if value.get("algorithm") != FINGERPRINT_ALGORITHM:
         errors.append("fingerprint.algorithm must be %s" % FINGERPRINT_ALGORITHM)
+    if value.get("scope") not in (None, SCOPE_LOADED):
+        errors.append("fingerprint.scope must be absent or %s" % SCOPE_LOADED)
     files = value.get("files")
     if not isinstance(files, dict) or not files:
         errors.append("fingerprint.files must map each reviewed file to its hash")
@@ -330,7 +361,7 @@ def verify_fingerprint(project: Path, asset_path: str, fingerprint: object, cont
     if asset_path not in recorded:
         return ["fingerprint does not cover the approved asset %s" % asset_path]
     try:
-        files, mapping = reviewed_files(project, asset_path, contract)
+        files, mapping = reviewed_files(project, asset_path, contract, fingerprint.get("scope"))
     except ValueError as exc:
         return [str(exc)]
     added = sorted(set(files) - set(recorded))
@@ -400,7 +431,7 @@ def validate_review(data: object, project: Path, *, check_files: bool = True) ->
 
 
 def cmd_review(args: argparse.Namespace) -> int:
-    project = Path(args.project_dir).resolve()
+    project = Path(str(project_argument(args))).resolve()
     data = load_json(project / "design-review.json")
     errors = validate_review(data, project)
     for error in errors:
@@ -413,9 +444,9 @@ def cmd_review(args: argparse.Namespace) -> int:
 
 
 def cmd_approval(args: argparse.Namespace) -> int:
-    project = Path(args.project_dir).resolve()
+    project = Path(str(project_argument(args))).resolve()
     try:
-        normalized = safe_relative(args.asset_path, "asset path")
+        normalized = safe_relative(asset_argument(args), "asset path")
     except ValueError as exc:
         print("ERROR: %s" % exc, file=sys.stderr)
         return 1
@@ -626,10 +657,10 @@ def validate_run(value: object, label: str) -> List[str]:
 
 
 def cmd_contract(args: argparse.Namespace) -> int:
-    project = Path(args.project_dir).resolve()
+    project = Path(str(project_argument(args))).resolve()
     path = project / "ui-contract.json"
     data = load_json(path)
-    errors = validate_contract(data, project, args.phase, target_asset=args.asset_path)
+    errors = validate_contract(data, project, args.phase, target_asset=asset_argument(args, required=False))
     warnings: List[str] = []
     if args.phase in {"approved", "implemented"} and isinstance(data, dict):
         content = data.get("content")
@@ -740,7 +771,7 @@ def validate_sources(data: object, project: Path, *, check_local_copies: bool = 
 
 
 def cmd_sources(args: argparse.Namespace) -> int:
-    project = Path(args.project_dir).resolve()
+    project = Path(str(project_argument(args))).resolve()
     path = project / "design-sources.json"
     if not path.exists() and args.optional:
         print("No design-sources.json present; optional check skipped.")
@@ -823,6 +854,12 @@ def fingerprint_gate(
             return errors, warnings
         fingerprint = record["fingerprint"]
         assert isinstance(fingerprint, dict)
+        if fingerprint.get("scope") == SCOPE_LOADED and surface_for_asset(contract, asset_path) is not None:
+            return [
+                "%s was approved before ui-contract.json mapped it, so the approval does not cover every file the contract lists. "
+                "Run `pfui.py approve %s --asset %s` to fingerprint them; it refuses if anything changed since the approval."
+                % (asset_path, project_rel, asset_path)
+            ], warnings
         tracked = ["%s/%s" % (project_rel, relative) for relative in fingerprint["files"]]
         errors.extend("Prototype dependency must be a regular file: %s" % path for path in index_symlinks(repo, tracked))
         errors.extend(validate_contract(contract, project, "approved", target_asset=asset_path))
@@ -852,16 +889,16 @@ def fingerprint_gate(
 
 def cmd_implementation_gate(args: argparse.Namespace) -> int:
     repo = Path(args.repo).resolve()
-    project = Path(args.project_dir)
+    project = Path(str(project_argument(args)))
     project_rel = project.as_posix().strip("/") if not project.is_absolute() else None
     if project_rel is None:
         try:
             project_rel = project.resolve().relative_to(repo).as_posix()
         except ValueError:
-            print("ERROR: project-dir must be inside the repository", file=sys.stderr)
+            print("ERROR: the design project must be inside the repository", file=sys.stderr)
             return 1
     try:
-        asset_path = safe_relative(args.asset_path, "asset path")
+        asset_path = safe_relative(asset_argument(args), "asset path")
         assert asset_path is not None
         _, record = approved_asset(load_json(repo / project_rel / "design-review.json"), asset_path)
     except ValueError as exc:
@@ -1047,9 +1084,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
+    def project_options(command: argparse.ArgumentParser, *, asset: bool = False) -> None:
+        """Every gate names the project first and the reviewed file with --asset. The 5.x spelling still parses."""
+        command.add_argument("project", nargs="?", help="Design project folder, e.g. designs/orders")
+        command.add_argument("--project-dir", help=argparse.SUPPRESS)
+        if asset:
+            command.add_argument("--asset", help="Reviewed file, relative to the project, e.g. index.html")
+            command.add_argument("--asset-path", help=argparse.SUPPRESS)
+
     structure = sub.add_parser("structure")
     structure.add_argument("--repo", default=".")
-    structure.add_argument("--project-dir", help="Project path relative to repo, e.g. designs/my-app")
+    project_options(structure)
     structure.set_defaults(func=cmd_structure)
 
     scope = sub.add_parser("design-scope")
@@ -1059,30 +1104,27 @@ def build_parser() -> argparse.ArgumentParser:
     scope.set_defaults(func=cmd_design_scope)
 
     review = sub.add_parser("review", help="Validate a whole design-review.json")
-    review.add_argument("--project-dir", required=True)
+    project_options(review)
     review.set_defaults(func=cmd_review)
 
     approval = sub.add_parser("approval")
-    approval.add_argument("--project-dir", required=True)
-    approval.add_argument("--asset-path", required=True)
+    project_options(approval, asset=True)
     approval.set_defaults(func=cmd_approval)
 
     contract = sub.add_parser("contract")
-    contract.add_argument("--project-dir", required=True)
+    project_options(contract, asset=True)
     contract.add_argument("--phase", choices=["draft", "approved", "implemented"], default="draft")
-    contract.add_argument("--asset-path", help="Require this exact asset to map to one approved/implemented surface")
     contract.add_argument("--fail-on-content-warnings", action="store_true")
     contract.set_defaults(func=cmd_contract)
 
     sources = sub.add_parser("sources")
-    sources.add_argument("--project-dir", required=True)
+    project_options(sources)
     sources.add_argument("--optional", action="store_true")
     sources.set_defaults(func=cmd_sources)
 
     gate = sub.add_parser("implementation-gate")
     gate.add_argument("--repo", default=".")
-    gate.add_argument("--project-dir", required=True)
-    gate.add_argument("--asset-path", required=True)
+    project_options(gate, asset=True)
     gate.add_argument(
         "--design-commit",
         help="Also require this approval commit: an ancestor of HEAD that touches only the design project and "

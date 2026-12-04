@@ -48,8 +48,14 @@ options") and the brief is confirmed. Production edits: none.
    direction that drifted to the safe middle is rebuilt, not averaged.
 6. **Hand over** the tradeoff table, then say which one you would choose and
    why, in terms of the users and their frequency of use. Stop.
-7. **Record the choice.** When the user has chosen (one direction, or parts of
-   two), record their words in `pfui.json` (`stops.direction`), remove the
+   Before building the directions, run `pfui.py calibrate designs/<project>`
+   and ask the questions that `designs/taste.md` leaves open; the answers set
+   the range the directions differ within.
+7. **Record the choice.** The user chooses in the review workbench (the
+   **Choose this direction** button on the variant they are looking at), or
+   tells you (one direction, or parts of two) and you record their words:
+   `pfui.py stop designs/<project> direction --chosen <name> --evidence
+   "<their words>"`. Then remove the
    other variant views and write a "Directions considered" entry in
    `foundations.md`: each name, its bet, and why it was chosen or rejected.
    Git keeps the files. Add the same choice to `designs/taste.md`

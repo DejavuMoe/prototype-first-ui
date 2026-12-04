@@ -29,6 +29,10 @@ CASES = [
     "design-lint",
     "starter-quality",
     "pfui-cli",
+    "review-rounds",
+    "review-workbench",
+    "project-decisions",
+    "rendered-probe",
 ]
 
 

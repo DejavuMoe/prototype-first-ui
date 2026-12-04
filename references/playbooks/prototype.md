@@ -30,7 +30,9 @@ in place. Unless the user asks for exploration, produce one coherent extension.
 8. If the change added or altered a token, a component or a rule of the
    language, update the [spec page](../design-system.md#the-spec-page) in the
    same change; otherwise leave it and say so.
-9. **Render and look.** `pfui.py shots designs/<project>` captures every state
+9. **Render and look.** `pfui.py probe designs/<project>` measures every state
+   as rendered and names the element at fault; fix what it finds before
+   anyone looks. `pfui.py shots designs/<project>` captures every state
    and data set at phone and desktop width; read the contact sheet first, then
    the screenshots that look wrong. Serve over HTTP (`pfui.py serve`, kept
    running in the background) for what a screenshot cannot show: interactions,
@@ -43,7 +45,12 @@ in place. Unless the user asks for exploration, produce one coherent extension.
     run `pfui.py content check`.
 11. Go through the [critique](../design-quality.md#critique-protocol): fix
     blockers and collect the questions for the reviewer.
-12. Set the record to `needs-review`, present and stop.
+12. Present and stop: `pfui.py submit designs/<project> --asset <file>
+    --note "<what is new, what is simulated, what you are unsure of>"
+    --question "..."`. It sets the record to `needs-review`, captures every
+    state and records what changed since the last round. When comments come
+    back, `pfui.py feedback` lists them; change the prototype, answer each
+    with `pfui.py resolve`, and submit the next round.
 
 Recommended structure:
 
@@ -63,7 +70,7 @@ designs/<project>/
 ```
 
 Create only files the deliverable needs; plain HTML/CSS/JS or the existing
-stack is sufficient. `pfui.py init app --name <Name> --platform <p> --product`
+stack is sufficient. `pfui.py init app --name <Name> --platform <p> --rigor strict`
 creates the shell, copied system styles, the spec page (`system.html`), state
 views, `pfui.json`, `design-review.json` and `ui-contract.json` in one step;
 add `--change` for a change to an aligned product. Keep small changes

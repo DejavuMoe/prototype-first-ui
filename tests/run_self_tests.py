@@ -14,6 +14,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import traceback
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 import zipfile
@@ -616,7 +617,7 @@ def test_approval_fingerprint() -> str:
         run(gate)
         status = json.loads(run([PYTHON, pfui, "status", "designs", "--json"], cwd=repo).stdout)["projects"][0]
         asset = status["assets"][0]
-        assert_true(asset["approval"] == "current" and asset["waitingOn"] == "agent" and "implementation-gate --project-dir designs/app" in asset["next"], "status must name the next command: %s" % asset)
+        assert_true(asset["approval"] == "current" and asset["waitingOn"] == "agent" and "pfui.py gate implementation-gate designs/app --asset index.html" in asset["next"], "status must name the next command: %s" % asset)
         assert_true(not review_section(report("--final"))["errors"], "An unchanged approval must pass the final check")
 
         # Any edit to a reviewed file ends the approval.
@@ -1340,7 +1341,7 @@ def test_pfui_cli() -> str:
             assert_true(explore["variants"] == ["quiet", "dense"] and explore["states"] == ["ready"] and explore["fixtures"] == ["demo", "worst", "one"], "Manifest variants wrong: %s" % explore)
             assert_true(all("slides" not in page and page["kind"] == "page" for page in manifest["pages"]), "Deck detection must be gone")
             code, body = http_status(base + "/__pfui/review.html")
-            assert_true(code == 200 and b'id="variant"' in body and b'id="motion"' in body and b'id="data"' in body, "Review harness lacks variant, data or motion controls")
+            assert_true(code == 200 and b'id="app"' in body and b"review-stage.js" in body, "The review workbench page is not served")
             assert_true(http_status(base + "/orders/index.html?state=empty")[0] == 200, "Prototype not served")
             assert_true(http_status(base + "/__pfui/unknown")[0] == 404, "Unknown internal route must 404")
             if can_capture:
@@ -1375,6 +1376,660 @@ def test_pfui_cli() -> str:
     return "doctor/status JSON, init contract and non-overwrite rules, the four stops in order, screenshot pairs, shots usage and missing-browser exits, %s, gate passthrough, stale token detection, token path defaults, review/contract consistency, project-local install scope, lint passthrough and localhost serve (manifest, harness, traversal) passed." % shots_note
 
 
+def pfui_cmd(*args: str, cwd: Path, expect: int = 0) -> subprocess.CompletedProcess[str]:
+    return run([PYTHON, str(PFUI), *args], cwd=cwd, expect=expect)
+
+
+def said(result: subprocess.CompletedProcess[str]) -> str:
+    return result.stdout + result.stderr
+
+
+def read_json(path: Path) -> Dict[str, object]:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def check_sections(root: Path, where: str) -> Dict[str, Dict[str, object]]:
+    report = subprocess.run([PYTHON, str(PFUI), "check", where, "--json"], cwd=str(root), env=BASE_ENV, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False, timeout=45)
+    return {section["kind"]: section for section in json.loads(report.stdout)["sections"]}
+
+
+def start_review_project(root: Path, slug: str = "ledger", name: str = "Ledger Desk") -> Path:
+    """A standard-rigor project with its starter slots filled and nothing confirmed yet."""
+    pfui_cmd("init", "app", "--name", name, "--slug", slug, cwd=root)
+    project = root / "designs" / slug
+    fill_slots(project)
+    return project
+
+
+def write_brief(project: Path) -> None:
+    brief = project / "brief.md"
+    write(brief, brief.read_text(encoding="utf-8").replace("_Not written yet._", "Bookkeepers reconcile invoices every morning."))
+
+
+def pass_first_stops(root: Path, project: Path) -> None:
+    where = project.relative_to(root).as_posix()
+    write_brief(project)
+    pfui_cmd("stop", where, "brief", "--evidence", "Yes, that is the brief.", cwd=root)
+    pfui_cmd("stop", where, "direction", "--chosen", "quiet", "--evidence", "The quiet one.", cwd=root)
+    pfui_cmd("brand", where, "--accent", "Keep the starter blue: the user chose it.", "--voice", "Plain and brief.", cwd=root)
+
+
+def asset_status(root: Path, where: str, path: str) -> Tuple[Dict[str, object], Dict[str, object]]:
+    status = json.loads(pfui_cmd("status", where, "--json", cwd=root).stdout)
+    entry = status["projects"][0] if "projects" in status else status
+    return entry, [asset for asset in entry["assets"] if asset["path"] == path][0]
+
+
+def test_review_rounds() -> str:
+    """The review workflow from the command line: stops in order, rounds, comments, decisions, rigor."""
+    with tempfile.TemporaryDirectory(prefix="pfui-rounds-") as tmp:
+        root = Path(tmp)
+        project = start_review_project(root)
+        where = "designs/ledger"
+        config = read_json(project / "pfui.json")
+        assert_true(config["schemaVersion"] == 2 and config["rigor"] == "standard" and config["stops"] == {"brief": None, "direction": None}, "init must write a v2 project record: %s" % config)
+        assert_true(read_json(project / "review-log.json")["rounds"] == [] and (project / "brief.md").is_file(), "init must start an empty review log and a brief")
+
+        # Nothing is presented before the brief is confirmed and a direction chosen.
+        early = pfui_cmd("submit", where, "--asset", "system.html", "--note", "Language.", "--no-shots", cwd=root, expect=1)
+        assert_true("brief and direction" in said(early) and read_json(project / "review-log.json")["rounds"] == [], "submit must wait for the first two stops: %s" % said(early))
+        unwritten = pfui_cmd("stop", where, "brief", "--evidence", "ok", cwd=root, expect=1)
+        assert_true("unwritten sections" in said(unwritten), "An unwritten brief cannot be confirmed: %s" % said(unwritten))
+        write_brief(project)
+        pfui_cmd("stop", where, "brief", "--evidence", "Yes, that is the brief.", cwd=root)
+        half = pfui_cmd("submit", where, "--asset", "system.html", "--note", "Language.", "--no-shots", cwd=root, expect=1)
+        assert_true("still open: direction" in said(half), "Only the open stop is named: %s" % said(half))
+        pfui_cmd("stop", where, "direction", "--chosen", "quiet", "--evidence", "The quiet one.", cwd=root)
+        config = read_json(project / "pfui.json")
+        assert_true(config["stops"]["brief"] == "Yes, that is the brief." and config["chosenDirection"] == "quiet", "Stops must record the user's words: %s" % config)
+
+        # The language is not shown in a colour nobody chose.
+        undecided = pfui_cmd("submit", where, "--asset", "system.html", "--note", "Language.", "--no-shots", cwd=root, expect=1)
+        assert_true("accent colour is undecided" in said(undecided) and "pfui.py brand" in said(undecided), "The language waits for the accent decision: %s" % said(undecided))
+        pfui_cmd("brand", where, "--accent", "Their green, hue 150.", cwd=root)
+        assert_true(read_json(project / "pfui.json")["brand"] == {"accent": "Their green, hue 150.", "voice": None}, "brand records the decision")
+
+        # Round 1: the language, with a question for the reviewer.
+        pfui_cmd("submit", where, "--asset", "system.html", "--note", "The language.", "--question", "Is the accent right?", "--no-shots", cwd=root)
+        first = read_json(project / "review-log.json")["rounds"][0]
+        assert_true(first["n"] == 1 and first["assets"] == ["system.html"] and first["questions"] == ["Is the accent right?"] and not first.get("changes"), "Round 1 is recorded as presented: %s" % first)
+        entry, language = asset_status(root, where, "system.html")
+        assert_true(language["status"] == "needs-review" and language["waitingOn"] == "user" and entry["round"] == 1, "A presented file waits for the user: %s" % language)
+
+        # A reviewer comment blocks both the approval and the next round until it is answered.
+        pfui_cmd("comment", where, "--text", "The accent is too loud.", "--asset", "system.html", cwd=root)
+        blocked = pfui_cmd("approve", where, "--asset", "system.html", "--evidence", "ok", cwd=root, expect=1)
+        assert_true("comment" in said(blocked) and asset_status(root, where, "system.html")[1]["status"] == "needs-review", "An open comment blocks approval: %s" % said(blocked))
+        again = pfui_cmd("submit", where, "--asset", "system.html", "--note", "Again.", "--no-shots", cwd=root, expect=1)
+        assert_true("c1" in said(again), "The next round names the comments still open: %s" % said(again))
+        feedback = json.loads(pfui_cmd("feedback", where, "--json", cwd=root).stdout)
+        items = feedback["items"] if isinstance(feedback, dict) else feedback
+        assert_true(len(items) == 1 and items[0]["id"] == "c1" and items[0]["status"] == "open" and items[0]["source"] == "reviewer", "feedback lists what the reviewer asked: %s" % feedback)
+        pfui_cmd("resolve", where, "c1", "--note", "Lowered the accent chroma.", cwd=root)
+        item = read_json(project / "review-log.json")["items"][0]
+        assert_true(item["status"] == "addressed" and item["reply"] == "Lowered the accent chroma.", "resolve records the reply: %s" % item)
+
+        # A file edited after it was presented is not the file the user saw.
+        page = project / "system.html"
+        write(page, page.read_text(encoding="utf-8").replace("</body>", "<!-- lowered accent --></body>"))
+        stale = pfui_cmd("approve", where, "--asset", "system.html", "--evidence", "ok", cwd=root, expect=1)
+        assert_true("changed" in said(stale), "Approval of a file changed since it was presented is refused: %s" % said(stale))
+        pfui_cmd("submit", where, "--asset", "system.html", "--note", "Accent lowered.", "--no-shots", cwd=root)
+        second = read_json(project / "review-log.json")["rounds"][1]
+        assert_true(second["n"] == 2 and second["changes"]["since"] == 1 and "system.html" in second["changes"]["files"]["changed"], "Round 2 names what changed since round 1: %s" % second)
+        pfui_cmd("approve", where, "--asset", "system.html", "--evidence", "User: that is right.", cwd=root)
+        log = read_json(project / "review-log.json")
+        assert_true(log["items"][0]["status"] == "closed" and any(event["type"] == "approved" for event in log["events"]), "Approval closes answered comments and is logged: %s" % log["items"])
+
+        # A screen, a requested change, a new screen.
+        pfui_cmd("submit", where, "--asset", "index.html", "--note", "First screen.", "--no-shots", cwd=root)
+        pfui_cmd("revise", where, "--asset", "index.html", "--evidence", "Rows are too tight.", cwd=root)
+        record = {asset["path"]: asset for asset in read_json(project / "design-review.json")["assets"]}
+        assert_true(record["index.html"]["status"] == "changes-requested" and record["system.html"]["status"] == "approved", "revise records the request: %s" % record)
+        pfui_cmd("screen", "add", where, "invoice-detail", "--title", "Invoice detail", cwd=root)
+        listed = said(pfui_cmd("screen", "list", where, cwd=root))
+        assert_true((project / "invoice-detail.html").is_file() and "invoice-detail" in listed and "Invoice detail" in listed, "screen add creates and declares the page: %s" % listed)
+
+        # Raising rigor adds the contract and leaves earlier approvals standing.
+        pfui_cmd("rigor", where, "strict", cwd=root)
+        assert_true(read_json(project / "pfui.json")["rigor"] == "strict" and (project / "ui-contract.json").is_file(), "rigor strict adds ui-contract.json")
+        language = asset_status(root, where, "system.html")[1]
+        assert_true(language["status"] == "approved" and language["approval"] == "current", "An approval taken before the contract existed still stands: %s" % language)
+        sections = check_sections(root, where)
+        assert_true("project" in sections and "log" in sections and not sections["log"]["errors"] and not sections["project"]["errors"], "check validates pfui.json and review-log.json: %s" % list(sections))
+
+        # A hand edit of the approval record is noticed.
+        review = read_json(project / "design-review.json")
+        for asset in review["assets"]:
+            if asset["path"] == "index.html":
+                asset["status"] = "approved"
+                asset["approvalEvidence"] = "edited by hand"
+        write_json(project / "design-review.json", review)
+        section = check_sections(root, where)["review"]
+        assert_true(any("index.html" in message for message in list(section["warnings"]) + list(section["errors"]) + list(section["notes"])), "An approval the log never saw must be reported: %s" % section)
+
+        # 5.x projects are upgraded by `migrate`, and --dry-run writes nothing.
+        old = root / "designs" / "old"
+        write(old / "index.html", '<!doctype html><html lang="en"><head><title>Old</title></head><body><main>Old</main></body></html>\n')
+        write_json(old / "pfui.json", {"schemaVersion": 1, "name": "Old", "kind": "app", "platform": "web", "stops": {"brief": "ok", "direction": "ok"}})
+        before = (old / "pfui.json").read_text(encoding="utf-8")
+        dry = said(pfui_cmd("migrate", "designs", "--dry-run", cwd=root))
+        assert_true("old" in dry and (old / "pfui.json").read_text(encoding="utf-8") == before and not (old / "review-log.json").exists(), "migrate --dry-run only reports: %s" % dry)
+        pfui_cmd("migrate", "designs", cwd=root)
+        upgraded = read_json(old / "pfui.json")
+        assert_true(upgraded["schemaVersion"] == 2 and upgraded["rigor"] == "standard", "migrate upgrades a 5.x project: %s" % upgraded)
+    return "Stops before rounds, unwritten brief, rounds with questions and file changes, comment blocking and reply, stale presentation, approval closing comments, revise, screen add, rigor raise keeping approvals, record checks, hand-edit warning and migrate passed."
+
+
+def post_json(port: int, route: str, body: object, token: Optional[str], headers: Optional[Dict[str, str]] = None) -> Tuple[int, Dict[str, object]]:
+    import http.client
+
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
+    sent = {"Content-Type": "application/json"}
+    if token is not None:
+        sent["X-PFUI-Token"] = token
+    sent.update(headers or {})
+    try:
+        connection.request("POST", route, json.dumps(body).encode("utf-8"), sent)
+        response = connection.getresponse()
+        raw = response.read()
+        try:
+            return response.status, json.loads(raw.decode("utf-8"))
+        except ValueError:
+            return response.status, {}
+    finally:
+        connection.close()
+
+
+def workbench_strings() -> Dict[str, Dict[str, str]]:
+    text = (SKILL / "assets" / "review" / "strings.js").read_text(encoding="utf-8")
+    return json.loads(text[text.index("{"):text.rindex("}") + 1])
+
+
+def measure_workbench(browser: str, base: str, profile: Path) -> Tuple[int, List[str]]:
+    """Ask the workbench, in a real browser, whether its bars keep their own layout rules."""
+    import html as html_module
+    import re
+
+    measured = 0
+    failures: List[str] = []
+    routes = ["#/", "#/p/ledger", "#/r/ledger/index.html?panel=1", "#/r/ledger/system.html?view=sheet"]
+    for lang in ("en", "zh"):
+        for width in (1440, 1024, 640):
+            for route in routes:
+                url = "%s/__pfui/?selfcheck=1&static=1&lang=%s&theme=%s%s" % (base, lang, "dark" if width == 1024 else "light", route)
+                command = [browser, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--user-data-dir=%s" % profile, "--window-size=%d,900" % width, "--virtual-time-budget=8000", "--dump-dom", url]
+                if os.name != "nt" and hasattr(os, "geteuid") and os.geteuid() == 0:
+                    command.insert(1, "--no-sandbox")
+                try:
+                    dumped = subprocess.run(command, env=BASE_ENV, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False, timeout=90).stdout.decode("utf-8", "replace")
+                except (OSError, subprocess.TimeoutExpired):
+                    continue
+                found = re.search(r'<pre id="selfcheck"[^>]*>(.*?)</pre>', dumped, re.S)
+                if not found:
+                    continue
+                result = json.loads(html_module.unescape(found.group(1)))
+                measured += 1
+                if not result["ok"]:
+                    failures.append("%s %d %s: %s" % (lang, width, route, "; ".join(result["problems"])))
+    return measured, failures
+
+
+def test_review_workbench() -> str:
+    """The review workbench: its files, its text in both languages, and the server behind its buttons."""
+    import http.client
+    import re
+    import threading
+
+    workbench = SKILL / "assets" / "review"
+    strings = workbench_strings()
+    english, chinese = strings["en"], strings["zh"]
+    assert_true(not [key for key in english if key not in chinese and not key.endswith(".one")] and not [key for key in chinese if key not in english], "Both languages must carry the same text keys")
+    source = "\n".join((workbench / name).read_text(encoding="utf-8") for name in ("review-core.js", "review-pages.js", "review-stage.js"))
+    used = set(re.findall(r'\bt\("([^"]+)"\s*[,)]', source))
+    counted = set(re.findall(r'\btn\("([^"]+)"', source))
+    missing = sorted(key for key in used if key not in english) + sorted(key for key in counted if key + ".other" not in english or key + ".other" not in chinese)
+    assert_true(not missing and len(used) > 150, "Text keys used by the workbench but not written: %s" % missing)
+    assert_true(not re.search(r"<select\b", source) and "innerHTML" not in source, "The workbench builds its own menus and never writes HTML from text")
+    styles = (workbench / "review.css").read_text(encoding="utf-8")
+    assert_true("--control-h: 32px" in styles and re.search(r"\.bar \{[^}]*flex-wrap: nowrap", styles) is not None, "One control height and bars that never wrap are the layout's contract")
+
+    with tempfile.TemporaryDirectory(prefix="pfui-workbench-") as tmp:
+        root = Path(tmp)
+        project = start_review_project(root)
+        pass_first_stops(root, project)
+        pfui_cmd("submit", "designs/ledger", "--asset", "system.html", "--note", "The language.", "--no-shots", cwd=root)
+        second = start_review_project(root, "notes", "Notes Desk")
+        write_brief(second)
+
+        process = subprocess.Popen([PYTHON, "-u", str(PFUI), "serve", str(root / "designs"), "--port", "0"], env=BASE_ENV, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        try:
+            port = read_server_port(process)
+            base = "http://127.0.0.1:%d" % port
+            code, body = http_status(base + "/")
+            assert_true(code == 200 and b'id="app"' in body, "A folder with no index.html opens the workbench")
+            for name in ("review.html", "review.css", "strings.js", "review-core.js", "review-pages.js", "review-stage.js"):
+                code, body = http_status(base + "/__pfui/" + name)
+                assert_true(code == 200 and body == (workbench / name).read_bytes(), "The workbench file %s is not served as written" % name)
+            for name in ("nothing.js", "sub/review.css", "..%2freview/review.css", "review.css.bak", "%2e%2e/%2e%2e/scripts/pfui.py"):
+                assert_true(http_status(base + "/__pfui/" + name)[0] == 404, "Only the workbench's own files are served: %s" % name)
+
+            manifest = json.loads(http_status(base + "/__pfui/manifest.json")[1].decode("utf-8"))
+            token = manifest["session"]["token"]
+            projects = {entry["path"]: entry for entry in manifest["projects"]}
+            ledger = projects["ledger"]
+            assert_true(manifest["schemaVersion"] == 2 and manifest["session"]["writable"] is True and len(token) >= 32, "The manifest carries the session")
+            assert_true(ledger["briefState"] == "written" and ledger["stop"] == "language" and ledger["round"] == 1 and ledger["prefix"] == "ledger/" and ledger["stops"]["chosen"] == "quiet", "A project is listed with its stop and round: %s" % {key: ledger.get(key) for key in ("briefState", "stop", "round", "prefix", "stops")})
+            assert_true(projects["notes"]["stop"] == "brief" and projects["notes"]["briefState"] == "written", "A written brief waits for the user: %s" % projects["notes"].get("stop"))
+
+            # Nothing is written without this page's token, from another site, or under another host name.
+            comment = {"project": "ledger", "text": "The accent is too loud.", "page": "system.html", "state": "ready", "width": 1280, "anchor": {"selector": "#language", "label": "Language", "point": [0.5, 0.5]}}
+            assert_true(post_json(port, "/__pfui/api/comment", comment, None)[0] == 403, "A request without the token is refused")
+            assert_true(post_json(port, "/__pfui/api/comment", comment, "0" * len(token))[0] == 403, "A request with a wrong token is refused")
+            assert_true(post_json(port, "/__pfui/api/comment", comment, token, {"Origin": "http://evil.example"})[0] == 403, "A request from another site is refused")
+            assert_true(post_json(port, "/__pfui/api/comment", comment, token, {"Host": "evil.example"})[0] == 403, "A request under another host name is refused")
+            assert_true(read_json(project / "review-log.json")["items"] == [], "A refused request writes nothing")
+
+            # The page hears about a change without asking.
+            heard: List[str] = []
+            stream = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+            stream.request("GET", "/__pfui/events")
+            events = stream.getresponse()
+
+            def listen() -> None:
+                try:
+                    while True:
+                        line = events.fp.readline()
+                        if not line:
+                            return
+                        heard.append(line.decode("utf-8", "replace"))
+                except (OSError, ValueError, AttributeError):
+                    return
+
+            threading.Thread(target=listen, daemon=True).start()
+
+            def wait_for(test: Callable[[str], bool]) -> bool:
+                deadline = time.time() + 12
+                while time.time() < deadline:
+                    if any(test(line) for line in list(heard)):
+                        return True
+                    time.sleep(0.1)
+                return False
+
+            code, answer = post_json(port, "/__pfui/api/comment", comment, token, {"Origin": base})
+            assert_true(code == 200 and answer["ok"] and answer["result"]["id"] == "c1", "A comment from the workbench is recorded: %s" % answer)
+            item = read_json(project / "review-log.json")["items"][0]
+            assert_true(item["source"] == "reviewer" and item["page"] == "system.html" and item["anchor"]["selector"] == "#language" and item["width"] == 1280, "The comment keeps where it points: %s" % item)
+            assert_true(wait_for(lambda line: '"records"' in line), "The event stream must announce the new comment: %s" % heard)
+            write(project / "app.css", (project / "app.css").read_text(encoding="utf-8") + "\n/* touched */\n")
+            assert_true(wait_for(lambda line: '"change"' in line and "ledger/app.css" in line), "The event stream must announce a changed file: %s" % heard)
+            stream.close()
+
+            detail = json.loads(http_status(base + "/__pfui/api/project?path=ledger")[1].decode("utf-8"))
+            assert_true(detail["brief"]["state"] == "written" and len(detail["rounds"]) == 1 and detail["items"][0]["id"] == "c1", "The project's rounds, comments and brief are read in one request")
+            assert_true(http_status(base + "/__pfui/api/project?path=nowhere")[0] == 404, "An unknown project is a 404")
+
+            # The same rules as the command line: an open comment blocks the approval.
+            decision = {"project": "ledger", "decision": "approved", "assets": ["system.html"], "words": "Looks right."}
+            code, answer = post_json(port, "/__pfui/api/decision", decision, token)
+            assert_true(code == 409 and not answer["ok"] and any("comment" in reason for reason in answer["errors"]), "Approval with an open comment is refused with the reason: %s" % answer)
+            code, answer = post_json(port, "/__pfui/api/item", {"project": "ledger", "id": "c1", "action": "delete"}, token)
+            assert_true(code == 200, "The reviewer may delete an unanswered comment of their own: %s" % answer)
+            # The touched stylesheet is loaded by the presented page, so the page is no longer what was shown.
+            code, answer = post_json(port, "/__pfui/api/decision", decision, token)
+            assert_true(code == 409 and any("changed" in reason for reason in answer["errors"]), "A file changed since it was presented cannot be approved from the workbench either: %s" % answer)
+            pfui_cmd("submit", "designs/ledger", "--asset", "system.html", "--note", "Touched.", "--no-shots", cwd=root)
+            code, answer = post_json(port, "/__pfui/api/decision", decision, token)
+            approved = [asset for asset in read_json(project / "design-review.json")["assets"] if asset["path"] == "system.html"][0]
+            assert_true(code == 200 and approved["status"] == "approved" and str(approved["approvalEvidence"]).startswith("Approved in the review workbench, round 2 on ") and str(approved["approvalEvidence"]).endswith(": Looks right."), "A workbench approval records where and when it was given: %s %s" % (answer, approved))
+            code, answer = post_json(port, "/__pfui/api/decision", {"project": "ledger", "decision": "approved", "assets": []}, token)
+            assert_true(code == 409, "An approval names its files")
+
+            # Stops are confirmed in the workbench in the user's own words.
+            code, answer = post_json(port, "/__pfui/api/stop", {"project": "notes", "stop": "direction", "chosen": "dense"}, token)
+            assert_true(code == 409, "A direction cannot be chosen before the brief is confirmed: %s" % answer)
+            code, answer = post_json(port, "/__pfui/api/stop", {"project": "notes", "stop": "brief", "words": "Yes."}, token)
+            confirmed = read_json(second / "pfui.json")["stops"]["brief"]
+            assert_true(code == 200 and str(confirmed).startswith("Confirmed in the review workbench on ") and str(confirmed).endswith(": Yes."), "The brief is confirmed with a dated record: %s" % confirmed)
+            code, answer = post_json(port, "/__pfui/api/stop", {"project": "notes", "stop": "direction", "chosen": "dense"}, token)
+            assert_true(code == 200 and read_json(second / "pfui.json")["chosenDirection"] == "dense", "The chosen direction is recorded: %s" % answer)
+            assert_true(post_json(port, "/__pfui/api/unknown", {"project": "notes"}, token)[0] == 404 and post_json(port, "/__pfui/api/comment", {"project": "nowhere", "text": "x"}, token)[0] == 404, "Unknown actions and projects are refused")
+
+            # In a real browser every control in every bar has one height and one centre line.
+            if str(SCRIPTS) not in sys.path:
+                sys.path.insert(0, str(SCRIPTS))
+            import pfui as pfui_module  # noqa: PLC0415 - only this test needs the browser lookup
+
+            browser = pfui_module.capture_browser(None)
+            if browser is None:
+                layout_note = "bar alignment not measured (no usable Chrome or Edge here)"
+            else:
+                measured, failures = measure_workbench(browser, base, root / "browser-profile")
+                assert_true(not failures, "Workbench bars are misaligned or clipped:\n%s" % "\n".join(failures))
+                layout_note = ("bar alignment measured in a browser on %d view, language and width combinations" % measured) if measured else "bar alignment not measured (the browser did not render the page)"
+        finally:
+            process.terminate()
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+
+        quiet = subprocess.Popen([PYTHON, "-u", str(PFUI), "serve", str(root / "designs"), "--port", "0", "--read-only"], env=BASE_ENV, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        try:
+            port = read_server_port(quiet)
+            manifest = json.loads(http_status("http://127.0.0.1:%d/__pfui/manifest.json" % port)[1].decode("utf-8"))
+            code, answer = post_json(port, "/__pfui/api/comment", {"project": "ledger", "text": "x"}, manifest["session"]["token"])
+            assert_true(manifest["session"]["writable"] is False and code == 403 and "read-only" in answer["errors"][0], "A read-only preview accepts nothing: %s" % answer)
+        finally:
+            quiet.terminate()
+            try:
+                quiet.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                quiet.kill()
+    return "Text keys in both languages, workbench files and nothing else under /__pfui/, session token, origin and host checks, event stream for records and files, comments with anchors, approval rules and evidence, stops, read-only mode passed; %s." % layout_note
+
+
+def test_project_decisions() -> str:
+    """What a starter cannot decide: taste answers, the accent, keeping copies of the system in step, and the interaction kit."""
+    with tempfile.TemporaryDirectory(prefix="pfui-decisions-") as tmp:
+        root = Path(tmp)
+        pfui_cmd("init", "system", "--name", "Harbor", cwd=root)
+        project = start_review_project(root, "orders", "Harbor Orders")
+        where = "designs/orders"
+        config = read_json(project / "pfui.json")
+        assert_true(config["brand"] == {"accent": None, "voice": None} and config["system"]["files"] == ["styles/tokens.css", "styles/base.css", "styles/params.js", "styles/kit.js"], "init leaves the brand open and copies the kit: %s" % config)
+        entry = (project / "index.html").read_text(encoding="utf-8")
+        spec = (project / "system.html").read_text(encoding="utf-8")
+        assert_true('src="styles/kit.js"' in entry and 'src="styles/kit.js"' in spec and (project / "styles" / "kit.js").read_bytes() == (SKILL / "assets" / "starter" / "system" / "kit.js").read_bytes(), "Prototype pages load their own copy of the interaction kit")
+        kit = (project / "styles" / "kit.js").read_text(encoding="utf-8")
+        assert_true(all(name in kit for name in ("data-kit-open", "data-kit-close", "data-kit-toggle", "data-kit-goto", "data-kit-toast", "data-kit-pending", "data-kit-tabs")) and "{{" not in kit.split("*/")[0], "The kit documents its attributes and holds no slot marker of its own")
+        assert_true(".slot {" in (project / "styles" / "base.css").read_text(encoding="utf-8"), "Unfilled copy has a placeholder style")
+
+        # Taste questions: asked once, answered in the user's words, kept beside the projects.
+        asked = json.loads(pfui_cmd("calibrate", where, "--json", cwd=root).stdout)
+        assert_true([item["axis"] for item in asked["questions"]] == ["density", "emphasis", "shape", "colour", "motion", "type"] and all(len(item["options"]) == 2 and item["answer"] is None for item in asked["questions"]), "calibrate lists six either/or questions: %s" % asked)
+        assert_true(pfui_cmd("calibrate", where, "--answer", "density=huge", cwd=root, expect=2).stderr.count("airy or dense") == 1, "An answer is one of the two options")
+        answered = said(pfui_cmd("calibrate", where, "--answer", "density=dense", "--answer", "shape=other: square cards, round buttons", "--words", "I want everything at once", cwd=root))
+        taste = (root / "designs" / "taste.md").read_text(encoding="utf-8")
+        assert_true(read_json(project / "pfui.json")["calibration"] == {"density": "dense", "shape": "other: square cards, round buttons"} and "Still open: emphasis, colour, motion, type" in answered, "Answers are kept in pfui.json: %s" % answered)
+        assert_true("| Harbor Orders, taste questions | density: More at once, tighter; less scrolling |" in taste and "I want everything at once" in taste and taste.count("## Decisions") == 1, "Answers are added to designs/taste.md: %s" % taste)
+
+        # A new accent is applied at the system, checked, and reaches a project only on request.
+        tokens = root / "designs" / "system" / "tokens.json"
+        before = read_json(tokens)["color"]["blue"]["600"]["$value"]
+        preview = pfui_cmd("tokens", "accent", "--hue", "300", "--dry-run", cwd=root)
+        assert_true(read_json(tokens)["color"]["blue"]["600"]["$value"] == before and "Would re-colour" in preview.stdout, "accent --dry-run writes nothing")
+        applied = pfui_cmd("tokens", "accent", "--hue", "300", cwd=root)
+        after = read_json(tokens)["color"]["blue"]["600"]["$value"]
+        assert_true(after != before and after.lower() in (root / "designs" / "system" / "tokens.css").read_text(encoding="utf-8").lower() and "declared contrast checks still pass" in applied.stdout, "accent re-colours the ramp and rebuilds the CSS: %s" % applied.stdout)
+        failing = pfui_cmd("tokens", "accent", "--hue", "145", "--chroma", "0.14", cwd=root, expect=1)
+        assert_true("FAIL" in failing.stderr and "no longer hold" in failing.stderr, "A hue that breaks a declared pair is reported with the pair: %s" % failing.stderr)
+        pfui_cmd("tokens", "accent", "--hue", "300", cwd=root)
+        copied = project / "styles" / "tokens.css"
+        stale = copied.read_text(encoding="utf-8")
+        dry = pfui_cmd("tokens", "sync", where, "--dry-run", cwd=root)
+        assert_true("would update  designs/orders/styles/tokens.css" in dry.stdout and copied.read_text(encoding="utf-8") == stale, "sync --dry-run names the files and writes nothing: %s" % dry.stdout)
+        synced = pfui_cmd("tokens", "sync", where, cwd=root)
+        assert_true(after.lower() in copied.read_text(encoding="utf-8").lower() and read_json(project / "pfui.json")["system"]["source"] == "designs/system" and "updated  designs/orders/styles/tokens.css" in synced.stdout, "sync copies the changed styles: %s" % synced.stdout)
+        assert_true("is current with" in pfui_cmd("tokens", "sync", where, cwd=root).stdout, "A second sync has nothing to do")
+
+        # An approval given on the old styles does not survive the new ones.
+        pass_first_stops(root, project)
+        pfui_cmd("submit", where, "--asset", "system.html", "--note", "Language.", "--no-shots", cwd=root)
+        pfui_cmd("approve", where, "--asset", "system.html", "--evidence", "Approved.", cwd=root)
+        pfui_cmd("tokens", "accent", "--hue", "25", cwd=root)
+        resynced = pfui_cmd("tokens", "sync", where, cwd=root)
+        assert_true("no longer what was approved: system.html" in resynced.stdout and asset_status(root, where, "system.html")[1]["approval"] == "changed", "sync names the approvals the new styles undo: %s" % resynced.stdout)
+
+        # A design system written before the kit existed still works as a source.
+        (root / "designs" / "system" / "kit.js").unlink()
+        older = start_review_project(root, "returns", "Harbor Returns")
+        assert_true(read_json(older / "pfui.json")["system"]["source"] == "designs/system" and (older / "styles" / "kit.js").is_file(), "A system folder without kit.js is still the source, with the starter's kit")
+
+        # Brand decisions stay visible until both are made.
+        warned = check_sections(root, "designs/returns")["stops"]
+        assert_true(not any("brand" in message for message in warned["warnings"]), "Brand decisions are not due before the language: %s" % warned)
+        pfui_cmd("brand", where, "--accent", "Red, hue 25.", cwd=root)
+        reminded = check_sections(root, where)["stops"]
+        assert_true(any("brand decisions still open: voice" in message for message in reminded["warnings"]) or read_json(project / "pfui.json")["brand"]["voice"], "check reminds of an open brand decision: %s" % reminded)
+    return "Open brand decisions, the kit and placeholder style in scaffolds, six taste questions with answers kept in pfui.json and taste.md, accent re-colouring with contrast report, dry runs, style sync with stale approvals named, and an older system as source passed."
+
+
+def write_png(path: Path, width: int, height: int, colour: Tuple[int, int, int]) -> None:
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+    rows = b"".join(b"\x00" + bytes(colour) * width for _ in range(height))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def websocket_echo_server() -> Tuple[object, int]:
+    """A one-connection WebSocket server that answers each text message the hard way: a ping, then the text in two fragments."""
+    import base64
+    import hashlib
+    import socket
+    import struct
+    import threading
+
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+
+    def frame(opcode: int, payload: bytes, final: bool = True) -> bytes:
+        head = bytes([(0x80 if final else 0) | opcode])
+        if len(payload) < 126:
+            head += bytes([len(payload)])
+        elif len(payload) < 65536:
+            head += bytes([126]) + struct.pack("!H", len(payload))
+        else:
+            head += bytes([127]) + struct.pack("!Q", len(payload))
+        return head + payload
+
+    def take(conn: socket.socket, count: int) -> bytes:
+        data = b""
+        while len(data) < count:
+            chunk = conn.recv(count - len(data))
+            if not chunk:
+                raise OSError("closed")
+            data += chunk
+        return data
+
+    def serve() -> None:
+        conn, _ = listener.accept()
+        with conn:
+            request = b""
+            while b"\r\n\r\n" not in request:
+                request += conn.recv(4096)
+            key = [line.split(":", 1)[1].strip() for line in request.decode("latin-1").split("\r\n") if line.lower().startswith("sec-websocket-key")][0]
+            accept = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode("ascii")).digest()).decode("ascii")
+            conn.sendall(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n" % accept).encode("ascii"))
+            try:
+                while True:
+                    first, second = take(conn, 2)
+                    length = second & 0x7F
+                    if length == 126:
+                        length = struct.unpack("!H", take(conn, 2))[0]
+                    elif length == 127:
+                        length = struct.unpack("!Q", take(conn, 8))[0]
+                    if not second & 0x80:
+                        return  # a client must mask; an unmasked frame ends the test connection
+                    mask = take(conn, 4)
+                    payload = bytes(byte ^ mask[index % 4] for index, byte in enumerate(take(conn, length)))
+                    if first & 0x0F == 0x8:
+                        return
+                    if first & 0x0F == 0x1:
+                        half = len(payload) // 2
+                        conn.sendall(frame(0x9, b"ping") + frame(0x1, payload[:half], final=False) + frame(0x0, payload[half:]))
+            except OSError:
+                return
+
+    threading.Thread(target=serve, daemon=True).start()
+    return listener, listener.getsockname()[1]
+
+
+def test_rendered_probe() -> str:
+    """Measuring the rendered page, the one-answer verify, the offline review, and the limit on prototype-to-product difference."""
+    sys.path.insert(0, str(SKILL / "scripts"))
+    import pfui as pfui_module
+    import pfui_capture
+
+    # The protocol client on its own: masking, the three length forms, fragments and a ping in the middle.
+    listener, port = websocket_echo_server()
+    try:
+        client = pfui_capture.WebSocket("ws://127.0.0.1:%d/devtools" % port, timeout=10)
+        for text in ("short", "m" * 300, "\u8bc4\u5ba1" + "l" * 70000):
+            client.send(text)
+            assert_true(client.receive(10) == text, "A %d-character message comes back whole" % len(text))
+        assert_true(client.receive(0.2) is None, "No message is not an error")
+        client.close()
+    finally:
+        listener.close()
+    try:
+        pfui_capture.WebSocket("ws://example.invalid:9222/devtools")
+        raise AssertionError("The client must refuse an address that is not on this machine")
+    except pfui_capture.CaptureError:
+        pass
+
+    with tempfile.TemporaryDirectory(prefix="pfui-probe-") as tmp:
+        root = Path(tmp)
+        project = start_review_project(root)
+        where = "designs/ledger"
+        pass_first_stops(root, project)
+
+        # Without a browser the answer is "not measured", never "fine".
+        blind = pfui_cmd("probe", where, "--browser", str(root / "no-such-browser"), cwd=root, expect=3)
+        assert_true("Cannot probe" in blind.stderr and "stays unmeasured" in blind.stderr, "A missing browser is reported as unmeasured: %s" % blind.stderr)
+        assert_true("belong to one page" in pfui_cmd("probe", where, "--states", "ready", cwd=root, expect=2).stderr, "States are narrowed for one named page")
+        assert_true("no page nope.html" in pfui_cmd("probe", where, "--page", "nope.html", cwd=root, expect=2).stderr, "An unknown page is named")
+        unseen = pfui_cmd("verify", where, "--browser", str(root / "no-such-browser"), cwd=root, expect=3)
+        assert_true("Rendered pages not measured" in unseen.stderr and "verify designs/ledger: not passed" in unseen.stdout, "verify does not pass on static checks alone unless told to: %s" % said(unseen))
+        static = pfui_cmd("verify", where, "--no-probe", cwd=root)
+        assert_true("Rendered pages not measured (--no-probe)" in static.stdout and "verify designs/ledger: passed" in static.stdout, "verify --no-probe accepts the static checks: %s" % static.stdout)
+        every = json.loads(pfui_cmd("verify", "designs", "--no-probe", "--json", cwd=root).stdout)
+        assert_true(every["passed"] is True and len(every["projects"]) == 1 and every["projects"][0]["probeSkipped"] == "--no-probe", "verify takes a folder of projects")
+        assert_true("no design project" in pfui_cmd("verify", "designs/ledger/styles", cwd=root, expect=2).stderr, "verify names a folder with no project in it")
+
+        # The offline review: the workbench, the files and the records in one folder, with nothing to write to.
+        pfui_cmd("submit", where, "--asset", "system.html", "--note", "Language.", "--no-shots", cwd=root)
+        pfui_cmd("comment", where, "--asset", "system.html", "--text", "Closing tag </script> in a comment must not break the page.", cwd=root)
+        exported = pfui_cmd("export", where, "--zip", cwd=root)
+        out = project / "exports" / "review"
+        page = (out / "index.html").read_text(encoding="utf-8")
+        assert_true(page.count("window.PFUI_BUNDLE = ") == 1 and "</script> in a comment" not in page and "<\\/script> in a comment" in page, "The bundle is inlined and cannot end its own script element")
+        bundle = json.loads(page.split("window.PFUI_BUNDLE = ", 1)[1].split(";</script>", 1)[0])
+        assert_true(bundle["base"] == "files/" and bundle["manifest"]["root"] == "ledger" and bundle["manifest"]["session"] == {"token": None, "writable": False} and [entry["path"] for entry in bundle["manifest"]["projects"]] == ["ledger"], "The bundle describes one read-only project: %s" % bundle["manifest"]["projects"])
+        assert_true(str(root) not in page and len(bundle["projects"]["ledger"]["items"]) == 1 and len(bundle["projects"]["ledger"]["rounds"]) == 1, "The bundle carries the records and no path of this machine")
+        assert_true(all((out / name).is_file() for name in ("review.css", "strings.js", "review-core.js", "review-pages.js", "review-stage.js", "pfui-export.json", "files/ledger/index.html", "files/ledger/styles/tokens.css", "files/ledger/review-log.json")) and not (out / "files" / "ledger" / "exports").exists(), "The export holds the workbench and the project, and not itself")
+        assert_true((project / "exports" / "review.zip").is_file() and "Read what it contains" in exported.stdout, "export --zip writes the archive and says what it holds")
+        pfui_cmd("export", where, cwd=root)
+        foreign = root / "elsewhere"
+        write(foreign / "keep.txt", "mine\n")
+        assert_true("not an earlier export" in pfui_cmd("export", where, "--out", str(foreign), cwd=root, expect=2).stderr and (foreign / "keep.txt").is_file(), "export never replaces a folder it did not write")
+        assert_true("outside the project" in pfui_cmd("export", where, "--out", str(project / "styles" / "x"), cwd=root, expect=2).stderr, "export does not write among the project's own files")
+        assert_true("exports/" not in pfui_cmd("status", where, "--json", cwd=root).stdout, "An export is not read back as part of the project")
+
+        # compare --fail-over turns the measurement into a pass or fail.
+        left, right = root / "shots-a", root / "shots-b"
+        write_png(left / "page_390.png", 40, 40, (255, 255, 255))
+        write_png(right / "page_390.png", 40, 40, (255, 255, 255))
+        pfui_cmd("compare", str(left), str(right), "--out", str(root / "same.html"), "--fail-over", "0", cwd=root)
+        write_png(right / "page_390.png", 40, 40, (0, 0, 0))
+        over = pfui_cmd("compare", str(left), str(right), "--out", str(root / "differ.html"), "--fail-over", "5", cwd=root, expect=1)
+        assert_true("Over the limit of 5.0%: page_390.png" in over.stderr, "A pair over the limit fails: %s" % over.stderr)
+        pfui_cmd("compare", str(left), str(right), "--out", str(root / "differ.html"), cwd=root)
+        write_png(left / "only_390.png", 40, 40, (255, 255, 255))
+        write_png(right / "page_390.png", 40, 40, (255, 255, 255))
+        alone = pfui_cmd("compare", str(left), str(right), "--out", str(root / "alone.html"), "--fail-over", "5", cwd=root, expect=1)
+        assert_true("only_390.png (no partner)" in alone.stderr, "A screenshot with no partner fails under a limit: %s" % alone.stderr)
+
+        browser = pfui_module.capture_browser(None)
+        if browser is None:
+            return "WebSocket client, unmeasured-is-not-fine, verify, offline export and compare --fail-over passed. No Chrome or Edge here: the rendered probe itself was not run."
+
+        # A clean starter measures clean.
+        clean = json.loads(pfui_cmd("probe", where, "--json", cwd=root).stdout)
+        assert_true(clean["findings"] == [] and clean["failed"] == [] and clean["addresses"] >= 10 and clean["complete"] is True, "The starter has nothing to report at either size: %s" % clean["findings"])
+
+        # Five defects a static rule cannot see, in one state of one page.
+        entry = project / "index.html"
+        original = entry.read_text(encoding="utf-8")
+        marker = '<div class="stack" id="ready-content">'
+        assert_true(original.count(marker) == 1, "The starter's ready state is where the test plants its defects")
+        defects = (
+            marker
+            + '<div id="too-wide" style="width: 900px; height: 8px"></div>'
+            + '<p id="cut" style="width: 80px; overflow: hidden; white-space: nowrap">Reconciliation of the quarterly ledger</p>'
+            + '<p id="dots" style="width: 80px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis">Reconciliation of the quarterly ledger</p>'
+            + '<span><button type="button" id="tiny-a" style="all: unset; width: 14px; height: 14px">a</button><button type="button" id="tiny-b" style="all: unset; width: 14px; height: 14px">b</button></span>'
+            + '<p><button type="button" id="lone" style="all: unset; display: inline-block; width: 14px; height: 14px; margin: 40px">c</button></p>'
+            + '<label id="tick" style="display: inline-flex; min-height: 32px; align-items: center; gap: 8px"><input type="checkbox" style="width: 14px; height: 14px"> Reconciled</label>'
+            + '<img id="gone" src="missing.png" alt="Scan of the invoice" width="40" height="40">'
+            + '<script>setTimeout(function () { throw new Error("ledger total is not a number"); }, 0);</script>'
+        )
+        write(entry, original.replace(marker, defects))
+        measured = pfui_cmd("probe", where, "--page", "index.html", "--json", cwd=root, expect=1)
+        report = json.loads(measured.stdout)
+        by_rule: Dict[str, List[Dict[str, object]]] = {}
+        for finding in report["findings"]:
+            by_rule.setdefault(finding["rule"], []).append(finding)
+        assert_true(sorted(by_rule) == ["broken-image", "clipped-text", "page-overflow", "script-error", "small-target"], "Each planted defect is found by its rule: %s" % sorted(by_rule))
+        assert_true([item["selector"] for item in by_rule["page-overflow"]] == ["#too-wide"] and by_rule["page-overflow"][0]["severity"] == "p1" and {where_["width"] for where_ in by_rule["page-overflow"][0]["seen"]} == {390}, "The element wider than the phone is named, at the phone width only: %s" % by_rule["page-overflow"])
+        assert_true([item["selector"] for item in by_rule["clipped-text"]] == ["#cut"], "Text cut off without an ellipsis is found; text that shows one is not: %s" % by_rule["clipped-text"])
+        assert_true(sorted(item["selector"] for item in by_rule["small-target"]) == ["#tiny-a", "#tiny-b"], "Small controls fail only where another is close; a lone one and a checkbox with its label pass: %s" % by_rule["small-target"])
+        assert_true(by_rule["broken-image"][0]["selector"] == "#gone" and by_rule["broken-image"][0]["label"] == "Scan of the invoice", "A missing image is named by its text alternative")
+        assert_true("ledger total is not a number" in by_rule["script-error"][0]["detail"], "A script error carries its message: %s" % by_rule["script-error"])
+        assert_true(all(where_["state"] == "ready" for item in report["findings"] if item["rule"] != "script-error" for where_ in item["seen"]) and not by_rule["page-overflow"][0]["everyState"], "Findings are tied to the state they show in")
+        touch = json.loads(pfui_cmd("probe", where, "--page", "index.html", "--states", "ready", "--sizes", "390x844", "--target", "44", "--json", cwd=root, expect=1).stdout)
+        assert_true(touch["complete"] is False and len([item for item in touch["findings"] if item["rule"] == "small-target"]) > 2, "--target raises the size a control must reach")
+
+        # Recorded once, pinned to the element, and named again when it stops showing.
+        recorded = pfui_cmd("probe", where, "--page", "index.html", "--record", cwd=root, expect=1)
+        log = read_json(project / "review-log.json")
+        probes = [item for item in log["items"] if item["source"] == "probe"]
+        wide = [item for item in probes if item["rule"] == "page-overflow"][0]
+        assert_true(len(probes) == len(report["findings"]) and "Recorded %d new finding(s)" % len(probes) in recorded.stdout, "Every finding is recorded: %s" % recorded.stdout)
+        assert_true(wide["anchor"]["selector"] == "#too-wide" and wide["state"] == "ready" and wide["width"] == 390 and wide["severity"] == "p1" and wide["via"] == "probe" and wide["status"] == "open", "A recorded finding points at its element, state and width: %s" % wide)
+        again = pfui_cmd("probe", where, "--page", "index.html", "--record", cwd=root, expect=1)
+        assert_true("Recorded 0 new finding(s); %d already open" % len(probes) in again.stdout and len(read_json(project / "review-log.json")["items"]) == len(log["items"]), "A second run records nothing twice: %s" % again.stdout)
+        failing = pfui_cmd("verify", where, cwd=root, expect=1)
+        assert_true("page-overflow" in failing.stdout and "verify designs/ledger: not passed" in failing.stdout, "verify fails on a serious rendered finding: %s" % failing.stdout[-400:])
+        write(entry, original)
+        cleared = pfui_cmd("probe", where, "--record", cwd=root)
+        assert_true("No longer measured: %s" % ", ".join(item["id"] for item in probes) in cleared.stdout and "pfui.py resolve designs/ledger" in cleared.stdout, "Findings that stopped showing are named for an answer, not closed silently: %s" % cleared.stdout)
+        assert_true(all(item["status"] == "open" for item in read_json(project / "review-log.json")["items"] if item["source"] == "probe"), "Only an answer closes a finding")
+        pfui_cmd("verify", where, cwd=root)
+
+        # The driver itself: one browser, several pages, a screenshot, and a script's own error reported as such.
+        import threading
+
+        import pfui_serve
+
+        server = pfui_serve.serve_folder(project.resolve(), 0, writable=False)[0]
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = "http://127.0.0.1:%d/" % server.server_address[1]
+        sandbox = not (os.name != "nt" and hasattr(os, "geteuid") and os.geteuid() == 0)
+        try:
+            with pfui_capture.Browser(browser, sandbox=sandbox) as driver:
+                driver.resize(640, 480)
+                assert_true(driver.open(base + "index.html?state=empty") == [] and driver.evaluate("window.innerWidth") == 640, "The viewport is the size asked for")
+                assert_true(driver.open(base + "index.html?state=empty#top") == [], "Another fragment of the open page is not waited for as a load")
+                assert_true(driver.screenshot(root / "driver.png") == (640, 480) and (root / "driver.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n", "A screenshot is a PNG of the viewport")
+                try:
+                    driver.evaluate("nothingByThisName()")
+                    raise AssertionError("A failing script must raise")
+                except pfui_capture.CaptureError as problem:
+                    assert_true("nothingByThisName" in str(problem), "The script's own error is passed on: %s" % problem)
+            assert_true(driver.process is None and driver.socket is None, "Leaving the block closes the browser")
+        finally:
+            server.shutdown()
+            server.server_close()
+    return "WebSocket client, unmeasured-is-not-fine, verify over a folder, offline export, compare --fail-over, a clean starter, five planted defects found by rule with their exceptions, findings recorded once and named when gone, and the browser driver passed."
+
+
 TESTS: List[tuple[str, Callable[[], str]]] = [
     ("content-audit", test_content_audit),
     ("project-scaffold", test_scaffold),
@@ -1386,6 +2041,10 @@ TESTS: List[tuple[str, Callable[[], str]]] = [
     ("design-lint", test_design_lint),
     ("starter-quality", test_starter_quality),
     ("pfui-cli", test_pfui_cli),
+    ("review-rounds", test_review_rounds),
+    ("review-workbench", test_review_workbench),
+    ("project-decisions", test_project_decisions),
+    ("rendered-probe", test_rendered_probe),
 ]
 
 

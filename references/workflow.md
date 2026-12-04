@@ -97,7 +97,9 @@ judgement so that nobody mistakes it for checked.
 | Rule | Held by |
 |---|---|
 | No production edit while designing | `pfui.py gate design-scope` |
-| The four stops carry the user's own words | `pfui.py check` (stop records in `pfui.json`) |
+| The four stops carry the user's own words | `pfui.py stop` records them; `pfui.py submit` refuses to present past an open stop; `pfui.py check` reports it |
+| Work reaches the user as a round, with what changed since the last | `pfui.py submit` (`review-log.json`, `screenshots/rounds/`) |
+| Every comment of the user's is answered before the next round or an approval | `pfui.py submit` and `pfui.py approve` refuse while one is open |
 | Approval only from `needs-review`, with evidence | `pfui.py approve` refuses and writes nothing |
 | Production starts only from the approved files as approved | `pfui.py gate implementation-gate` (content fingerprint) |
 | An edit after approval reopens review | `pfui.py check`, `pfui.py status` |
@@ -121,27 +123,27 @@ Each line below is run as `python <skill>/scripts/pfui.py ...`.
 
 ```bash
 # Repository structure
-pfui.py gate structure --repo . --project-dir designs/<project>
+pfui.py gate structure --repo . designs/<project>
 
 # No accidental production edits during design
 pfui.py gate design-scope --repo .
 
 # UI contract
-pfui.py gate contract --project-dir designs/<project> --phase approved \
-  --asset-path <approved-file>
+pfui.py gate contract designs/<project> --phase approved \
+  --asset <approved-file>
 
 # Multimodal source roles, when present
-pfui.py gate sources --project-dir designs/<project>
+pfui.py gate sources designs/<project>
 
 # Content inventory
 pfui.py content check --inventory designs/<project>/content-inventory.json
 
 # Approval recorded for this exact file
-pfui.py gate approval --project-dir designs/<project> --asset-path <file>
+pfui.py gate approval designs/<project> --asset <file>
 
 # The files on disk are still the approved deliverable
-pfui.py gate implementation-gate --project-dir designs/<project> \
-  --asset-path <approved-file>
+pfui.py gate implementation-gate designs/<project> \
+  --asset <approved-file>
 ```
 
 ## Commit grammar

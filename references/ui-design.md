@@ -70,7 +70,7 @@ nothing.
    distort scale and spacing.
 
 In an HTML prototype wrap each direction in `[data-variant-view="<name>"]`.
-`params.js` shows the one named by `?variant=`, and the review harness adds a
+`params.js` shows the one named by `?variant=`, and the review workbench adds a
 **Variant** switch (keys `1`-`9`) and **Replay** (`r`) outside the page.
 Switching is instant: review chrome never animates the thing under review. In a
 project stack use an isolated route or story per variant; nothing in production
@@ -103,7 +103,7 @@ of the resulting prototype before production changes.
   ([web platform](web-platform.md)) and start components from
   [recipes](recipes.md).
 - Otherwise HTML/CSS/JS in the design folder. `pfui.py init app --name N
-  --platform web|desktop|ios|android [--product]` (or `site`) gives a shell on
+  --platform web|desktop|ios|android [--rigor strict]` (or `site`) gives a shell on
   the project's tokens and components, state views, data sets, motion tokens,
   copy slots and the [spec page](design-system.md#the-spec-page). Add no build system for a static screen.
 - HTML imitating native apps is an approximation; list what it cannot show

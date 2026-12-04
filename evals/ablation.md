@@ -17,7 +17,7 @@ to `SKILL.md` or the references.
     testimonials, logos or screenshots.
 - **Builders.** Codex with gpt-6.2-astra, gpt-6.2-sol, MiniMax-M3.1-Flash and
   three DeepSeek-v4.1-flash routes; Claude Opus 5.5 and Sonnet 5.5.
-- **Variants.** No skill; full skill; `SKILL.md` only; full without the first
+- **Variants.** No skill; full skill; `SKILL.md` only; full without the
   principles and surface modes; full without the recipes, web-platform and
   landing-page references. The layer variants ran on Sonnet and gpt-6.2-sol.
 - **Capture.** Every page rendered in a real browser at 1280x800 and 390x844

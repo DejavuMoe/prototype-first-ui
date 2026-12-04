@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "pfui.json",
+  "description": "One design project: what it is, how carefully it is run, where it stands among the stops, and the screens and flows it holds.",
+  "type": "object",
+  "required": ["schemaVersion", "kind"],
+  "properties": {
+    "schemaVersion": {"const": 2},
+    "name": {"type": "string", "minLength": 1, "description": "The product or brand name as people read it."},
+    "kind": {"enum": ["system", "app", "site"]},
+    "platform": {"enum": ["web", "desktop", "ios", "android"]},
+    "medium": {"enum": ["ui", "site"]},
+    "rigor": {
+      "enum": ["sketch", "standard", "strict"],
+      "description": "sketch: a throwaway look, no stops and no approval. standard: the stops, review rounds and fingerprinted approval. strict: standard plus ui-contract.json, the content inventory and the implementation gate."
+    },
+    "tokens": {"type": "string", "minLength": 1},
+    "lint": {
+      "type": "object",
+      "properties": {
+        "disable": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "ignore": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "severity": {"type": "object", "additionalProperties": {"enum": ["error", "warn", "info"]}}
+      }
+    },
+    "system": {
+      "type": "object",
+      "properties": {
+        "source": {"type": "string"},
+        "copiedOn": {"type": "string"},
+        "files": {"type": "array", "items": {"type": "string", "minLength": 1}}
+      }
+    },
+    "stops": {
+      "type": "object",
+      "description": "The user's own words at each stop of a new product or redesign; null until given. Written by `pfui.py stop`.",
+      "properties": {
+        "brief": {"type": ["string", "null"]},
+        "direction": {"type": ["string", "null"]}
+      }
+    },
+    "chosenDirection": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/name"}]},
+    "brand": {
+      "type": "object",
+      "description": "Brand decisions the starter cannot make: the accent colour and the voice. null until decided with the user.",
+      "properties": {
+        "accent": {"type": ["string", "null"]},
+        "voice": {"type": ["string", "null"]}
+      }
+    },
+    "calibration": {
+      "type": "object",
+      "description": "The user's answers to the either/or taste questions, by axis.",
+      "additionalProperties": {"type": "string", "minLength": 1}
+    },
+    "screens": {"type": "array", "items": {"$ref": "#/$defs/screen"}},
+    "flows": {"type": "array", "items": {"$ref": "#/$defs/flow"}}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"},
+    "name": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"},
+    "state": {
+      "anyOf": [
+        {"$ref": "#/$defs/name"},
+        {
+          "type": "object",
+          "required": ["id"],
+          "properties": {
+            "id": {"$ref": "#/$defs/name"},
+            "title": {"type": "string", "minLength": 1}
+          }
+        }
+      ]
+    },
+    "screen": {
+      "type": "object",
+      "required": ["id", "page"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"type": "string", "minLength": 1},
+        "page": {"type": "string", "minLength": 1, "description": "The HTML file of this screen, relative to the project."},
+        "states": {"type": "array", "items": {"$ref": "#/$defs/state"}, "description": "Order and human titles of the states. The page's [data-state-view] elements decide which states exist."},
+        "retired": {"type": "boolean", "description": "true once the screen has left the product; its records are kept."}
+      }
+    },
+    "flow": {
+      "type": "object",
+      "required": ["id", "steps"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "title": {"type": "string", "minLength": 1},
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["screen"],
+            "properties": {
+              "screen": {"$ref": "#/$defs/id"},
+              "state": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/name"}]},
+              "note": {"type": ["string", "null"]}
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,5 +1,50 @@
 # Changelog
 
+## 6.2.0 — 2026-12-04
+
+Scope: the rendered page is measured, not only its source; the same answer is available to a pipeline; a review can leave the machine.
+
+- `pfui.py probe` opens every state of every page at phone and desktop width in one headless Chrome or Edge and reports, with the element's selector and visible text: a page that scrolls sideways, an image that does not load, a file the page asks for and does not get, a script error, text cut off with no ellipsis, and small controls close enough to be mis-pressed. `--record` keeps the findings in `review-log.json`, where the workbench pins them to the element; one already open is not recorded twice, and one that stops showing is named for an answer instead of being closed silently.
+- `scripts/pfui_capture.py` drives the browser over the DevTools protocol with the standard library only. Nothing is installed, and it connects to nothing but the browser it started on 127.0.0.1.
+- `pfui.py verify` runs `check` and `probe` on a project, or on every project under a folder, as one exit code. Without a browser it reports the rendered result as unmeasured and does not pass, unless `--no-probe` accepts the static checks alone. `assets/ci/woodpecker.yaml` and `assets/ci/github-actions.yml` run it when a push touches `designs/`.
+- `pfui.py export` writes the review as a folder that opens without a server: the workbench, the project and its records, read-only. `--zip` also writes an archive.
+- `pfui.py compare --fail-over PERCENT` exits 1 when a pair differs by more than that share of its pixels, differs in height, or has no partner.
+- Fixed, found by the probe in the starter itself: the spec page scrolled sideways at phone width (the type specimen and the motion demo).
+- Fixed: the state picker in the workbench opened one row tall, because it was placed before it was filled.
+- Fixed: `status`, `check` and the workbench read a project copied into an output folder (`exports/`, `handoff/`, `screenshots/`) as a second project.
+
+Upgrading: nothing is required. Existing spec pages keep the sideways scroll until the two rules are copied from the starter's `components.html` (`.doc-type` and `.doc-motion__row` under `max-width: 40rem`); `pfui.py probe` names it.
+
+## 6.1.0 — 2026-12-04
+
+Scope: the decisions a starter cannot make are asked for instead of defaulted, and a prototype answers when it is used.
+
+- `pfui.py calibrate` holds six either/or taste questions in plain words (how much on one screen, how loud the emphasis, which edges, how much colour, whether things move, which lettering). Answers are kept in `pfui.json` and added to `designs/taste.md`; they narrow the directions and never replace the user's choice of one.
+- New projects record `"brand": {"accent": null, "voice": null}`. `pfui.py brand` records each decision, `check` reminds of an open one from the language stop on, and `submit` refuses to present the language while the accent is undecided. Keeping the starter's colour on purpose is a decision and is recorded the same way.
+- `pfui.py tokens accent --hue` re-colours the ramp the accent tokens point at, rebuilds the CSS and re-runs every declared contrast pair, naming any that no longer holds.
+- `pfui.py tokens sync <project>` copies changed system styles into a project's `styles/`, records the source and names the approvals the new styles undo.
+- `styles/kit.js`, the interaction kit: `data-kit-open`, `-close`, `-toggle`, `-goto`, `-toast`, `-pending` and `-tabs` wire dialogs, disclosure, state changes, confirmations, busy states and tabs from attributes. The starter pages load it; a design system folder without it still works as a source.
+- Unfilled `{{slot}}` copy is drawn as a dashed placeholder in the rendered page. `check` still fails while one remains.
+- `brief.md` keeps its instructions to the writer in an HTML comment, which the workbench does not show.
+
+Upgrading: nothing is required. An existing project has no `brand` record and is not asked for one; add `"brand": {"accent": null, "voice": null}` to `pfui.json` to opt in. `pfui.py tokens sync <project>` adds `kit.js` to an existing project's `styles/`.
+
+## 6.0.0 — 2026-12-04
+
+Scope: review becomes a recorded exchange between the agent and the user instead of a link and a chat message, and the page it happens on is rebuilt.
+
+- The review harness is replaced by a **review workbench** (`pfui.py serve`, at `/__pfui/`). It lists every project by whose move it is, shows one project in full (the four stops, the latest round, what changed since the round before as old and new screenshots side by side, screens, flows, comments, the brief, the history), and reviews one page with two bars: where you are and what you decide, then how you are looking at it. Every control is one component at one height on one centre line, bars never wrap, menus are drawn by the page, and the interface is in English and Chinese. `tests` measure the alignment in a real browser.
+- The user comments by clicking the element they mean; the comment keeps the page, state, variant, data set, width and element and shows as a numbered pin. They approve, ask for changes, confirm the brief and choose a direction in the workbench. Those controls are the user's: an agent never presses them.
+- Work reaches the user in **rounds**. `pfui.py submit` records what is presented, the agent's note and questions, screenshots of every state and what changed since the last round; `pfui.py feedback` lists the user's comments; `pfui.py resolve` answers each one. `review-log.json` holds rounds, comments and decisions and is written only by the tools.
+- The rules that were prose are enforced: `submit` refuses while the brief or the direction is unrecorded, while a comment of the user's is open, or while `check` finds an error in what is shown; `approve` refuses while a comment is open, when the file changed after it was presented, and for a screen before the language is approved.
+- `pfui.py stop` records the user's words at the first two stops; `brief.md` is a file in the project, written from a template, and its confirmation is refused while a section is unwritten.
+- A project has a **rigor**: `sketch` (a look to react to), `standard` (stops, rounds, fingerprinted approval; the default) or `strict` (also `ui-contract.json`, the content inventory and the implementation gate). `pfui.py rigor` shows or changes it; an approval taken before a project became `strict` still stands.
+- `pfui.json` is schema version 2: rigor, the recorded stops, `screens` and `flows`. `pfui.py screen add` creates a screen and lists it. JSON schemas for the project records are in `assets/schemas/`, and `check` validates against them.
+- `pfui.py gate` subcommands take the project as an argument (`pfui.py gate implementation-gate designs/orders --asset index.html`). `--project-dir` and `--asset-path` still work.
+- The server answers only requests that name it as 127.0.0.1 or localhost, accepts writes only from its own page with a per-run token, and has `--read-only`.
+
+Upgrading: run `pfui.py migrate` once per repository (`--dry-run` shows what it would write). It upgrades `pfui.json` and leaves approvals as they are. Links to `/__pfui/review.html?page=...` still open the page. `init --product` is now `init --rigor strict`; the old flag is kept.
+
 ## 5.0.0 — 2026-12-04
 
 Scope: each mode is one page an agent can finish and prove finished, the look at a result is taken by someone who did not build it, and a running product can be captured the same way as a prototype.
@@ -33,9 +78,9 @@ Upgrading: an existing `approved` record keeps working with `--design-commit`. T
 
 ## 4.0.0 — 2026-12-03
 
-Scope: the skill now covers one thing end to end, the design and prototype of a product interface and its optimization, reasoned from first principles rather than a house style.
+Scope: the skill now covers one thing end to end, the design and prototype of a product interface and its optimization, reasoned from how people perceive and act rather than a house style.
 
-- `SKILL.md` opens with seven first principles and enters by situation: an idea with no interface, an interface to improve, a full redesign, a product to bring under a prototype, and a change or drift on an aligned product.
+- `SKILL.md` opens with seven principles and enters by situation: an idea with no interface, an interface to improve, a full redesign, a product to bring under a prototype, and a change or drift on an aligned product.
 - Surface modes (Operate, Persuade, Read, Experience) decide how type, density, colour, motion and novelty apply; "decide every axis" replaces aesthetic bans, and lists of AI tells are evidence for critique, not rules.
 - The gate has two lanes: design changes still need a reviewed prototype and explicit approval; defect repairs (a standard already owed, with one correct answer) may go straight to production, minimally, in their own commit, listed in the report.
 - New `shape` mode (a confirmed brief before any pixels) and `adopt` lifecycle (a baseline prototype that matches production, so later changes start in the prototype and `sync` catches drift).
