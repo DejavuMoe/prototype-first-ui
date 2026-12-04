@@ -20,13 +20,15 @@
         "assetPath": "index.html",
         "files": ["index.html"],
         "states": [],
-        "stableIds": []
+        "stableIds": [],
+        "run": null
       },
       "production": {
         "routeOrWindow": null,
         "files": [],
         "interfaces": [],
-        "tests": []
+        "tests": [],
+        "run": null
       },
       "status": "prototype"
     }

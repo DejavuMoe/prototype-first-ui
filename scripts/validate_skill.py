@@ -227,6 +227,40 @@ def command_table(root: Path) -> Tuple[Set[str], Dict[str, str], Dict[str, Set[s
     return set(ADD_PARSER.findall(source)) | set(passthrough), passthrough, nested
 
 
+PLAYBOOK_SECTIONS = ("## Steps", "## Done when", "## Report")
+
+
+def validate_playbooks(root: Path, validation: Validation) -> None:
+    """Each mode is one page with the same four parts, and the router reaches every page."""
+    folder = root / "references" / "playbooks"
+    pages = sorted(folder.glob("*.md")) if folder.is_dir() else []
+    if not pages:
+        validation.error("references/playbooks/ holds no playbook")
+        return
+    router_path = root / "references" / "workflow.md"
+    router = router_path.read_text(encoding="utf-8") if router_path.is_file() else ""
+    for page in pages:
+        relative = "references/playbooks/%s" % page.name
+        try:
+            lines = page.read_text(encoding="utf-8").splitlines()
+        except UnicodeDecodeError:
+            continue
+        body = [line for line in lines if line.strip()]
+        if len(body) < 2 or not body[0].startswith("# ") or not body[1].startswith("**You own "):
+            validation.error("%s: the first line after the title must say what the agent owns, starting `**You own `" % relative)
+        positions = [lines.index(section) if section in lines else -1 for section in PLAYBOOK_SECTIONS]
+        if -1 in positions or positions != sorted(positions):
+            validation.error("%s: needs the sections %s, in that order" % (relative, ", ".join(PLAYBOOK_SECTIONS)))
+        else:
+            done = lines[positions[1] + 1:positions[2]]
+            if not any(line.startswith("- ") for line in done):
+                validation.error("%s: `## Done when` must list conditions that can be checked" % relative)
+        if not any(line.startswith("Next: ") for line in lines):
+            validation.error("%s: must end with a `Next: ` line" % relative)
+        if "(playbooks/%s)" % page.name not in router:
+            validation.error("references/workflow.md does not link %s" % relative)
+
+
 def validate_commands(root: Path, relative: str, text: str, table: Tuple[Set[str], Dict[str, str], Dict[str, Set[str]]], validation: Validation) -> None:
     """Every command a document shows must exist, and be written the one way the skill documents."""
     commands, passthrough, nested = table
@@ -454,6 +488,7 @@ def validate_directory(root: Path, *, run_node: bool = True) -> Validation:
     for relative in sorted(required_refs):
         if not (root / relative).is_file():
             validation.error("Missing required reference: %s" % relative)
+    validate_playbooks(root, validation)
     required_tools = {
         "scripts/pfui.py",
         "scripts/design_lint.py",

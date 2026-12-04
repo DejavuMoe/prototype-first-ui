@@ -74,7 +74,7 @@ page untouched; say so in the report.
 The page is reviewed and approved with the screens. For product UI it is one of
 the prototype files in `ui-contract.json`, so editing it reopens approval like
 any other. In a new product or a redesign the page and one finished key screen
-are approved first ([language freeze](workflow.md#b3-language-freeze)), and the
+are approved first ([language freeze](playbooks/language.md)), and the
 remaining screens are then built from it.
 During implementation it is the reference for tokens and component states:
 production carries the same values in its own format, and `verify` compares the

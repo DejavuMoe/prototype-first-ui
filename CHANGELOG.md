@@ -1,5 +1,21 @@
 # Changelog
 
+## 5.0.0 — 2026-12-04
+
+Scope: each mode is one page an agent can finish and prove finished, the look at a result is taken by someone who did not build it, and a running product can be captured the same way as a prototype.
+
+- `references/workflow.md` is now a router. Each of the twelve modes has a one-page playbook in `references/playbooks/`: what the agent owns and does not, the steps, a "Done when" list of conditions that can be checked, the report, and the next mode. `language` (the spec page and the finished key screen) is a mode of its own. Links to the old section anchors of `workflow.md` no longer resolve.
+- The router ends with a table of what holds each rule: the command that checks it, or a plain statement that it is left to judgement.
+- `validate_skill.py` fails when a playbook lacks its ownership line, `## Steps`, `## Done when`, `## Report` or `Next:`, or when the router does not link it.
+- A second look ([harness adaptation](references/harness-adaptation.md#a-second-look)): where the host can start another agent, the rendered result is read by one that has not seen the brief, and its cold reading is compared with the intent. It never edits or approves. The report says who looked; a builder checking their own work says so.
+- Directions can be built apart: each bet goes to its own agent with the brief and one bet, in its own `direction-<name>.html`, and the lead writes the tradeoff table from what was rendered. The choice stays with the user.
+- A prototype built in the project's own stack is a first-class path, with rules: source under `designs/`, production never imports it, every state reachable by URL, and what the fingerprint does and does not cover.
+- `ui-contract.json` surfaces may record `prototype.run` and `production.run`: the start command, the base URL and the path of each state. `pfui.py shots --production` captures the running product under the prototype's file names and lists the states with no production URL; a host that is not this machine needs `--allow-remote`.
+- `pfui.py shots` writes to `<project>/screenshots/prototype` (production to `screenshots/production`) and puts the width last in each file name (`ready_worst_390.png`).
+- The two defaults in `SKILL.md` that read as absolutes ("nothing is left as the browser drew it", "nothing keyboard-triggered animates") are stated as defaults, with the platform-native exception named.
+
+Upgrading: update links that pointed at `workflow.md#...` sections. Nothing recorded in a project changes; a `run` record is optional and does not affect an existing approval.
+
 ## 4.1.0 — 2026-12-04
 
 Scope: an agent that starts cold can resume the work, and an approval follows the content it covers instead of a commit.
@@ -8,7 +24,7 @@ Scope: an agent that starts cold can resume the work, and an approval follows th
 - `pfui.py gate implementation-gate` no longer needs a design-only commit. It compares the files on disk with the fingerprint, so it gives the same answer after a squash merge, a rebase or a commit that also carries code, and it runs without Git. `--design-commit <sha>` remains as an optional stricter check, and is still required for an approval recorded before fingerprints existed.
 - An edit after approval is caught everywhere: the gate closes, `pfui.py check` warns (an error with `--final`), and `pfui.py status` shows each approval as `current`, `changed` or `missing`.
 - `pfui.py status` is a resume point: per file, who acts next (`waitingOn`: `user` or `agent`) and the next command with its arguments filled in.
-- `pfui.py shots <project>` screenshots every state at each size, theme and data set with a local Chrome or Edge, names each file by what it shows (`ready_390_worst.png`) so `pfui.py compare` can pair it with production, writes `shots.json`, and packs the screenshots into contact sheets small enough to read in one look. Exit 3 means this machine cannot capture.
+- `pfui.py shots <project>` screenshots every state at each size, theme and data set with a local Chrome or Edge, names each file by what it shows (`ready_worst_390.png`) so `pfui.py compare` can pair it with production, writes `shots.json`, and packs the screenshots into contact sheets small enough to read in one look. Exit 3 means this machine cannot capture.
 - `pfui.py scaffold` replaces calling `bootstrap.py` directly.
 - Documents show every command one way, through `pfui.py`, with the skill folder written `<skill>`. `validate_skill.py` now fails on a command that does not exist, a script path that does not exist, `<skill-dir>`, or a direct call to a script that `pfui.py` wraps.
 - CI also runs on macOS.

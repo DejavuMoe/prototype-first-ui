@@ -106,16 +106,18 @@ command) when the review ends.
 pfui.py shots designs/orders
 pfui.py shots designs/orders --states ready,empty --themes light,dark --data worst
 pfui.py shots designs/orders --page system.html --sizes 1280x800 --no-sheet
+pfui.py shots designs/orders --production
 ```
 
 Serves the project on 127.0.0.1 for the length of the run and drives a local
 Chrome or Edge without a window. By default it takes every state of
 `index.html` at 390x844 and 1280x800 for each data set the page declares, in
-the page's own theme. Into `<project>/screenshots` (or `--out`) it writes:
+the page's own theme. Into `<project>/screenshots/prototype` (or `--out`) it
+writes:
 
-- one PNG per combination, named by what it shows: `ready_390_worst.png`,
-  `dense_empty_1280_dark_demo.png` (variant, state, width, theme, data set).
-  Capture production under the same names and `pfui.py compare` pairs them;
+- one PNG per combination, named by what it shows: `ready_worst_390.png`,
+  `dense_empty_dark_demo_1280.png` (variant, state, theme, data set, then
+  width);
 - `shots.json`: each file with its URL, requested and rendered size, and any
   failure;
 - `sheet-1.png`, ...: contact sheets with every screenshot at 0.3 scale under
@@ -127,6 +129,41 @@ contrast and alignment are judged on the full screenshot, and motion,
 interaction and scrolling are not in a screenshot at all. The viewport is
 captured, not the whole scroll height. Exit 3 means no usable browser: say the
 rendered result was not seen. In a container or as root, add `--no-sandbox`.
+
+### Capturing a running product
+
+A surface in `ui-contract.json` may record how each side is started and where
+each state lives:
+
+```json
+"production": {
+  "run": {
+    "start": "pnpm dev",
+    "baseUrl": "http://127.0.0.1:5173",
+    "states": { "ready": "/orders", "empty": "/orders?fixture=empty", "ready_worst": "/orders?fixture=worst" },
+    "notes": "Sign in as the seeded demo user first."
+  }
+}
+```
+
+A key of `states` is the screenshot name without its width (`ready`,
+`ready_worst`, `empty_dark`), so both sides produce the same file names.
+
+- `pfui.py shots <project> --production` captures those URLs into
+  `<project>/screenshots/production`. It does not start the product: run
+  `start` yourself and keep it running. Exit 3 when the base URL does not
+  answer.
+- Its report lists `unmapped`: prototype states with no production URL. Those
+  were not compared; say so.
+- `prototype.run`, in the same form, is for a prototype built in the project's
+  own stack ([build medium](ui-design.md#choose-the-build-medium)); `shots`
+  then captures those URLs in place of the static page.
+- `--surface <id>` picks the surface when the contract has several.
+- A base URL that is not on this machine is refused unless `--allow-remote` is
+  passed; pass it only when the user named that host. Never record a URL that
+  carries a token or a password.
+- Then `pfui.py compare <project>/screenshots/prototype
+  <project>/screenshots/production`.
 
 ## check
 

@@ -646,6 +646,10 @@ def test_approval_fingerprint() -> str:
         write_json(contract_path, contract)
         assert_true("Prototype mapping changed after approval (removed styles.css)" in run_fail(gate).stderr, "Dropping a dependency must not bypass approval")
         contract["surfaces"][0]["prototype"]["files"].append("styles.css")
+        contract["surfaces"][0]["prototype"]["run"] = {"start": "pnpm storybook", "baseUrl": "http://127.0.0.1:6006", "states": {"ready": "/iframe.html?id=orders--ready"}}
+        write_json(contract_path, contract)
+        run(gate)  # how the states are reached is not what was reviewed
+        del contract["surfaces"][0]["prototype"]["run"]
         contract["surfaces"][0]["prototype"]["states"].append("loading")
         write_json(contract_path, contract)
         assert_true("Prototype mapping changed after approval" in run_fail(gate).stderr, "A changed prototype mapping needs review")
@@ -731,7 +735,27 @@ def test_package_validation() -> str:
             assert_true(expected in rejected.stderr, "Document command drift was not rejected (%s): %s" % (expected, rejected.stderr))
         write(note, original + "\nRun `pfui.py gate approval\\|contract ...`, `pfui.py scaffold --repo .` or `pfui.py tokens ...`.\n")
         run(validate)
-    return "Structure, syntax, deterministic ZIP/checksum, source Git exclusion, ZIP Git rejection, release version/license/changelog, output-path gates and document command consistency passed."
+        write(note, original)
+
+        # Every mode page has the same parts, and the router reaches it.
+        page = source / "references" / "playbooks" / "verify.md"
+        original = page.read_text(encoding="utf-8")
+        for broken, expected in (
+            (original.replace("**You own ", "You may own ", 1), "must say what the agent owns"),
+            (original.replace("## Done when", "## Afterwards", 1), "needs the sections"),
+            (original.replace("\nNext: ", "\nThen: ", 1), "must end with a `Next: ` line"),
+        ):
+            assert_true(broken != original, "Playbook fixture did not change")
+            write(page, broken)
+            rejected = run_fail(validate)
+            assert_true(expected in rejected.stderr, "Playbook shape was not rejected (%s): %s" % (expected, rejected.stderr))
+        write(page, original)
+        write(page.with_name("polish.md"), original)
+        rejected = run_fail(validate)
+        assert_true("workflow.md does not link references/playbooks/polish.md" in rejected.stderr, "Unrouted playbook was not rejected: %s" % rejected.stderr)
+        page.with_name("polish.md").unlink()
+        run(validate)
+    return "Structure, syntax, deterministic ZIP/checksum, source Git exclusion, ZIP Git rejection, release version/license/changelog, output-path gates, document command consistency and playbook shape passed."
 
 
 def test_javascript_syntax() -> str:
@@ -1250,20 +1274,31 @@ def test_pfui_cli() -> str:
         assert_true(unknown.returncode == 2 and "unknown state 'nowhere'" in unknown.stderr, "An unknown state must be named: %s" % unknown.stderr)
         missing = shots("--browser", str(root / "no-such-browser"))
         assert_true(missing.returncode == 3 and "Cannot capture" in missing.stderr, "A missing browser must exit 3 with a plain reason")
+        no_run = shots("--production")
+        assert_true(no_run.returncode == 2 and "no production.run" in no_run.stderr, "Capturing production needs a recorded way to reach it: %s" % no_run.stderr)
+        sandbox_flag: List[str] = []
         selection = ("--states", "ready,empty", "--sizes", "390x844", "--data", "worst", "--json")
         captured = shots(*selection)
         if captured.returncode == 3:
-            captured = shots(*selection, "--no-sandbox")
-        if captured.returncode == 3:
+            sandbox_flag = ["--no-sandbox"]
+            captured = shots(*selection, *sandbox_flag)
+        can_capture = captured.returncode != 3
+        if not can_capture:
             shots_note = "browser capture not exercised (no usable Chrome or Edge here)"
         else:
             assert_true(captured.returncode == 0, "shots failed: %s" % captured.stderr)
             taken = json.loads(captured.stdout)
             names = [shot["file"] for shot in taken["shots"]]
-            assert_true(names == ["ready_390_worst.png", "empty_390_worst.png"], "Screenshot names must identify state, width and data: %s" % names)
+            assert_true(names == ["ready_worst_390.png", "empty_worst_390.png"], "Screenshot names must identify state, data and width: %s" % names)
             assert_true(all(shot["rendered"] == [390, 844] and shot["url"].startswith("index.html?state=") for shot in taken["shots"]), "Screenshots must match the requested viewport: %s" % taken["shots"])
-            assert_true(taken["sheets"] == ["sheet-1.png"] and (root / "captured" / "sheet-1.png").stat().st_size > 0 and (root / "captured" / "shots.json").is_file(), "Contact sheet or shots.json missing")
-            shots_note = "browser capture with a contact sheet"
+            assert_true(taken["side"] == "prototype" and taken["sheets"] == ["sheet-1.png"] and (root / "captured" / "sheet-1.png").stat().st_size > 0 and (root / "captured" / "shots.json").is_file(), "Contact sheet or shots.json missing")
+            shots_note = "browser capture of prototype and of a running product from the contract, with contact sheets"
+
+        # `run` records how a side of a surface is reached; a malformed one is a contract error.
+        run_contract = json.loads((project / "ui-contract.json").read_text(encoding="utf-8"))
+        for bad in ({"baseUrl": "localhost:5173", "states": {"ready": "/"}}, {"baseUrl": "http://127.0.0.1:5173", "states": {}}, {"baseUrl": "http://127.0.0.1:5173", "states": {"Ready!": "orders"}}):
+            run_contract["surfaces"][0]["production"]["run"] = bad
+            assert_true(any("production.run" in message for message in validate_contract(run_contract, project, "draft")), "A malformed run record must be rejected: %s" % bad)
 
         # A project-local, uncommitted install of the skill is not a design-scope violation.
         repo = root / "scope-repo"
@@ -1304,6 +1339,28 @@ def test_pfui_cli() -> str:
             assert_true(code == 200 and b'id="variant"' in body and b'id="motion"' in body and b'id="data"' in body, "Review harness lacks variant, data or motion controls")
             assert_true(http_status(base + "/orders/index.html?state=empty")[0] == 200, "Prototype not served")
             assert_true(http_status(base + "/__pfui/unknown")[0] == 404, "Unknown internal route must 404")
+            if can_capture:
+                # The served prototype stands in for a running product reached through production.run.
+                run_contract["surfaces"][0]["production"]["run"] = {
+                    "start": "pnpm dev",
+                    "baseUrl": base,
+                    "states": {"ready_demo": "/orders/index.html?state=ready&data=demo", "empty_demo": "/orders/index.html?state=empty&data=demo"},
+                }
+                write_json(project / "ui-contract.json", run_contract)
+                assert_true(not validate_contract(run_contract, project, "draft"), "A well-formed run record must validate")
+                produced = shots("--production", "--sizes", "390x844", "--json", *sandbox_flag)
+                assert_true(produced.returncode == 0, "Capturing production failed: %s" % produced.stderr)
+                result = json.loads(produced.stdout)
+                assert_true(result["side"] == "production" and [shot["file"] for shot in result["shots"]] == ["ready_demo_390.png", "empty_demo_390.png"], "Production screenshots must carry the prototype's names: %s" % result["shots"])
+                assert_true("ready_worst" in result["unmapped"] and "ready_demo" not in result["unmapped"], "States with no production URL must be listed as unmapped: %s" % result["unmapped"])
+                run_contract["surfaces"][0]["production"]["run"]["baseUrl"] = "http://192.0.2.1:9"
+                write_json(project / "ui-contract.json", run_contract)
+                remote = shots("--production", *sandbox_flag)
+                assert_true(remote.returncode == 2 and "--allow-remote" in remote.stderr, "A host off this machine needs an explicit flag: %s" % remote.stderr)
+                run_contract["surfaces"][0]["production"]["run"]["baseUrl"] = "http://127.0.0.1:9"
+                write_json(project / "ui-contract.json", run_contract)
+                down = shots("--production", *sandbox_flag)
+                assert_true(down.returncode == 3 and "Start it with `pnpm dev`" in down.stderr, "A product that is not running must be named with its start command: %s" % down.stderr)
             assert_true(http_status(base + "/%2e%2e/%2e%2e/pfui.json")[0] == 404, "Traversal must not escape the root")
         finally:
             process.terminate()

@@ -16,7 +16,7 @@ license: MIT
 compatibility: Any file-capable agent. Optional Python 3.9+ (standard library) for checks and scaffolds, Git for product UI gates, and a browser or native runtime for rendered review.
 metadata:
   author: "DejavuMoe"
-  version: "4.1.0"
+  version: "5.0.0"
   standard: "agentskills.io"
 ---
 
@@ -64,7 +64,9 @@ case, go back to the principle; when two conflict, the earlier one wins.
 | **A product with no prototype, to keep in step from now on** | `adopt` a baseline that matches production, then change the prototype first |
 | **A change, or drift between prototype and code** | `prototype` the change, approve, `implement`, `verify`; `sync` on drift |
 
-Each path is spelled out in [workflow](references/workflow.md).
+[Workflow](references/workflow.md) routes each mode to a one-page playbook:
+what you own, the steps, a done condition that can be checked, the report.
+Open the one you are in; `pfui.py status` names it when a session starts cold.
 
 ## A new product or a redesign has four stops
 
@@ -200,13 +202,16 @@ Used when neither the user nor the project sets a stronger rule.
   size, radius, duration and curve is a token), motion that eases out, starts
   from its trigger and has a reduced form. A colour with a meaning keeps that
   meaning on every screen.
-- Nothing on screen is left as the browser drew it. Selects (the closed
+- By default nothing on screen is left as the browser drew it. Selects (the closed
   control and the open list), checkboxes, radios, ranges, progress bars, file
   and date inputs, scrollbars, text selection, autofill, link colours, `title`
   tooltips, validation bubbles and `alert()` or `confirm()` are all drawn from
   the tokens or replaced ([how](references/web-platform.md#native-behaviour-never-the-default-look)).
-  The focus ring is restyled, never removed.
-- Nothing keyboard-triggered or seen a hundred times a day animates.
+  The focus ring is restyled, never removed. A surface that must feel native
+  to its platform (principle 6) keeps the platform's own controls, and says
+  so in the direction.
+- By default nothing keyboard-triggered or seen a hundred times a day
+  animates.
 - Component source, in order: the project's own, a native element, a maintained
   headless component, hand-built.
 - The first view answers the user's question. A dashboard opens with one
@@ -269,7 +274,8 @@ session logs or prompt archives.
 - **Repairs made directly**: each defect, its standard and the commit.
 - **Checked**: what ran and what it found (sizes, themes, states, data sets,
   motion slowed and reduced, `pfui.py check`, tests), as pass or fail with
-  evidence.
+  evidence, and who looked at the rendered result: a separate agent or the
+  one that built it ([a second look](references/harness-adaptation.md#a-second-look)).
 - **Not checked**: missing tools, platforms, devices, evidence or approvals.
 - **For you to judge**: the questions only the reviewer can answer.
 - **Next**: the choice or approval needed.

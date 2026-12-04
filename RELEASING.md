@@ -15,7 +15,7 @@ python -B scripts/pfui.py tokens build assets/starter/system/tokens.json --out a
 ```sh
 python -B scripts/validate_skill.py --skill-dir .
 python -B tests/run_all.py --report ../validation.json
-python -B scripts/package_skill.py --source . --tag v4.1.0 --output ../prototype-first-ui.zip
+python -B scripts/package_skill.py --source . --tag v5.0.0 --output ../prototype-first-ui.zip
 ```
 
 ## Publish
@@ -25,8 +25,8 @@ Commit the changes, then push the branch and version tag:
 
 ```sh
 git push origin master
-git tag -a v4.1.0 -m "Release v4.1.0"
-git push origin v4.1.0
+git tag -a v5.0.0 -m "Release v5.0.0"
+git push origin v5.0.0
 ```
 
 [GitHub Actions](.github/workflows/ci.yml) tests the extracted package and publishes

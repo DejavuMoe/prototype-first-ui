@@ -225,11 +225,16 @@ def content_hash(path: Path) -> str:
 
 
 def mapping_hash(prototype: object) -> str:
-    """Hash of a surface's prototype mapping. The order of its file, state and id lists carries no meaning."""
+    """Hash of a surface's prototype mapping.
+
+    The order of its file, state and id lists carries no meaning, and `run` says how to reach the
+    states (a port, a start command), not what was reviewed, so neither changes the hash.
+    """
     if isinstance(prototype, dict):
         prototype = {
             key: sorted(value) if isinstance(value, list) and all(isinstance(item, str) for item in value) else value
             for key, value in prototype.items()
+            if key != "run"
         }
     text = json.dumps(prototype, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
@@ -547,6 +552,7 @@ def validate_contract(
                     "%s.prototype.states" % surface_id,
                     allow_empty=phase == "draft",
                 )
+                errors.extend(validate_run(prototype.get("run"), "%s.prototype.run" % surface_id))
                 stable_ids = ensure_string_list(prototype.get("stableIds"), "%s.prototype.stableIds" % surface_id)
                 for value in stable_ids:
                     if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", value):
@@ -566,6 +572,7 @@ def validate_contract(
         if not isinstance(production, dict):
             errors.append("%s: missing production mapping" % surface_id)
         else:
+            errors.extend(validate_run(production.get("run"), "%s.production.run" % surface_id))
             route = production.get("routeOrWindow")
             if route is not None and (not isinstance(route, str) or not route.strip()):
                 errors.append("%s.production.routeOrWindow must be null or non-empty string" % surface_id)
@@ -587,6 +594,34 @@ def validate_contract(
             "target asset %r must map to exactly one ui-contract surface; found %d"
             % (target_asset, matching_target)
         )
+    return errors
+
+
+RUN_STATE = re.compile(r"[a-z0-9][a-z0-9_-]{0,79}")
+
+
+def validate_run(value: object, label: str) -> List[str]:
+    """`run`: how one side of a surface is started and the URL of each state, so a capture can be repeated."""
+    if value is None:
+        return []
+    if not isinstance(value, dict):
+        return ["%s must be null or an object with baseUrl and states" % label]
+    errors: List[str] = []
+    base = value.get("baseUrl")
+    if not isinstance(base, str) or not re.fullmatch(r"https?://[^\s/?#]+(?:/[^\s?#]*)?", base):
+        errors.append("%s.baseUrl must be an http(s) URL without a query, such as http://127.0.0.1:5173" % label)
+    states = value.get("states")
+    if not isinstance(states, dict) or not states:
+        errors.append("%s.states must map each state to its path" % label)
+    else:
+        for name, path in states.items():
+            if not isinstance(name, str) or not RUN_STATE.fullmatch(name):
+                errors.append("%s.states key %r must be a screenshot name such as ready or ready_worst" % (label, name))
+            if not isinstance(path, str) or not path.startswith("/") or re.search(r"\s", path):
+                errors.append("%s.states[%r] must be a path that starts with /" % (label, name))
+    for key in ("start", "notes"):
+        if value.get(key) is not None and (not isinstance(value[key], str) or not value[key].strip()):
+            errors.append("%s.%s must be null or a non-empty string" % (label, key))
     return errors
 
 

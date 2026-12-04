@@ -765,6 +765,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
 CAPTURE_BROWSERS = ("chrome", "edge")
 APP_BINARIES = {"chrome": "Contents/MacOS/Google Chrome", "edge": "Contents/MacOS/Microsoft Edge"}
 SHOT_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 SHEET_MAX = 1560  # the long edge a vision model reads without scaling the sheet down
 SHEET_PAD, SHEET_GAP, SHEET_LABEL, SHEET_MIN_TILE = 16, 12, 18, 150
 MAX_SHOTS = 240
@@ -828,6 +829,41 @@ def headless_shot(browser: str, url: str, target: Path, width: int, height: int,
     return None
 
 
+def shot_sizes(option: str, errors: List[str]) -> List[Tuple[int, int]]:
+    sizes: List[Tuple[int, int]] = []
+    for value in option.split(","):
+        match = re.fullmatch(r"(\d{3,4})x(\d{3,4})", value.strip())
+        if not match:
+            errors.append("--sizes takes WIDTHxHEIGHT pairs such as 390x844,1280x800; got %r" % value)
+            continue
+        sizes.append((int(match.group(1)), int(match.group(2))))
+    return sizes
+
+
+def shot_surface(contract: object, page: str, surface_id: Optional[str]) -> Optional[Dict[str, object]]:
+    """The contract surface a capture is about: the one named, the one this page enters, or the only one."""
+    surfaces = [surface for surface in contract.get("surfaces", []) if isinstance(surface, dict)] if isinstance(contract, dict) and isinstance(contract.get("surfaces"), list) else []
+    if surface_id:
+        return next((surface for surface in surfaces if surface.get("id") == surface_id), None)
+    entered = [surface for surface in surfaces if isinstance(surface.get("prototype"), dict) and surface["prototype"].get("entry") == page]  # type: ignore[union-attr]
+    if len(entered) == 1:
+        return entered[0]
+    return surfaces[0] if len(surfaces) == 1 else None
+
+
+def reachable(url: str) -> bool:
+    import urllib.error
+    import urllib.request
+
+    try:
+        urllib.request.urlopen(url, timeout=5).close()
+    except urllib.error.HTTPError:
+        return True  # it answered; the state URLs decide the rest
+    except (OSError, ValueError):
+        return False
+    return True
+
+
 def shot_matrix(page: Dict[str, object], args: argparse.Namespace) -> Tuple[List[Dict[str, object]], List[str]]:
     """Every combination to capture, each with the file name that identifies it."""
     errors: List[str] = []
@@ -841,13 +877,7 @@ def shot_matrix(page: Dict[str, object], args: argparse.Namespace) -> Tuple[List
                 errors.append("unknown %s %r%s" % (label, name, "; this page has %s" % ", ".join(available) if available else ""))
         return names or [None]
 
-    sizes: List[Tuple[int, int]] = []
-    for value in args.sizes.split(","):
-        match = re.fullmatch(r"(\d{3,4})x(\d{3,4})", value.strip())
-        if not match:
-            errors.append("--sizes takes WIDTHxHEIGHT pairs such as 390x844,1280x800; got %r" % value)
-            continue
-        sizes.append((int(match.group(1)), int(match.group(2))))
+    sizes = shot_sizes(args.sizes, errors)
     states = chosen(args.states, page["states"], "state")  # type: ignore[arg-type]
     variants = chosen(args.variants, page["variants"], "variant")  # type: ignore[arg-type]
     data_sets = chosen(args.data, page["fixtures"], "data set")  # type: ignore[arg-type]
@@ -859,11 +889,28 @@ def shot_matrix(page: Dict[str, object], args: argparse.Namespace) -> Tuple[List
                 for theme in themes:
                     for width, height in sizes:
                         query = "&".join("%s=%s" % pair for pair in (("variant", variant), ("state", state), ("data", data), ("theme", theme)) if pair[1])
-                        name = "_".join(str(part) for part in (variant, state or "page", width, theme, data) if part)
+                        name = "_".join(str(part) for part in (variant, state or "page", theme, data) if part)
                         shots.append({
-                            "file": name + ".png", "state": state, "variant": variant, "data": data, "theme": theme,
-                            "width": width, "height": height, "url": "%s%s" % (page["path"], "?" + query if query else ""),
+                            "file": "%s_%d.png" % (name, width), "name": name, "width": width, "height": height,
+                            "url": "%s%s" % (page["path"], "?" + query if query else ""),
                         })
+    return shots, errors
+
+
+def run_matrix(run: Dict[str, object], args: argparse.Namespace) -> Tuple[List[Dict[str, object]], List[str]]:
+    """The states a contract's `run` record lists, at each size."""
+    errors: List[str] = []
+    sizes = shot_sizes(args.sizes, errors)
+    states: Dict[str, str] = run["states"]  # type: ignore[assignment]
+    wanted = [name for name in args.states.split(",") if name] if args.states else list(states)
+    errors.extend("the contract's run.states has no %r; it lists %s" % (name, ", ".join(states)) for name in wanted if name not in states)
+    for option, flag in ((args.variants, "--variants"), (args.data, "--data"), (args.themes, "--themes")):
+        if option:
+            errors.append("%s does not apply here: run.states names each combination to capture; choose among them with --states" % flag)
+    shots = [
+        {"file": "%s_%d.png" % (name, width), "name": name, "width": width, "height": height, "url": states[name]}
+        for name in wanted if name in states for width, height in sizes
+    ]
     return shots, errors
 
 
@@ -901,7 +948,7 @@ def sheet_page(sheet: Dict[str, object], folder: Path) -> str:
     figures = []
     for tile in sheet["tiles"]:  # type: ignore[union-attr]
         shot = tile["shot"]
-        label = " ".join(str(part) for part in (shot["variant"], shot["state"] or "page", shot["width"], shot["theme"], shot["data"]) if part)
+        label = "%s %s" % (str(shot["name"]).replace("_", " "), shot["width"])
         figures.append(
             '<figure style="left:%dpx;top:%dpx"><figcaption>%s</figcaption><img src="%s" width="%d" height="%d" alt=""></figure>'
             % (tile["x"], tile["y"], html.escape(label), html.escape((folder / str(shot["file"])).resolve().as_uri()), tile["width"], tile["height"])
@@ -924,12 +971,36 @@ def cmd_shots(args: argparse.Namespace) -> int:
     if not root.is_dir():
         print("ERROR: not a directory: %s" % root, file=sys.stderr)
         return 2
+    import validate_workflow
+    from urllib.parse import urlsplit as split_url
+
+    side = "production" if args.production else "prototype"
+    surface = shot_surface(load_json(root / "ui-contract.json"), args.page, args.surface)
+    mapping = surface.get(side) if surface is not None else None
+    run = mapping.get("run") if isinstance(mapping, dict) else None
     pages = {page["path"]: page for page in build_manifest(root)["pages"]}  # type: ignore[union-attr]
     page = pages.get(args.page)
-    if page is None:
+    if run is not None:
+        problems = validate_workflow.validate_run(run, "%s.run" % side)
+        if not problems and split_url(str(run["baseUrl"])).hostname not in LOOPBACK_HOSTS and not args.allow_remote:
+            problems.append("%s.run.baseUrl is not on this machine (%s); pass --allow-remote only when the user asked for that host" % (side, run["baseUrl"]))
+        if problems:
+            for message in problems:
+                print("ERROR: %s" % message, file=sys.stderr)
+            return 2
+        shots, errors = run_matrix(run, args)
+    elif args.production:
+        print(
+            "ERROR: ui-contract.json records no production.run for %s. Add how the product is started and the URL of each state "
+            "(tooling: shots), or capture production by hand under the prototype's file names." % ("surface %s" % surface.get("id") if surface else "this project"),
+            file=sys.stderr,
+        )
+        return 2
+    elif page is None:
         print("ERROR: no page %s in %s; pages: %s" % (args.page, root, ", ".join(sorted(pages)) or "none"), file=sys.stderr)
         return 2
-    shots, errors = shot_matrix(page, args)
+    else:
+        shots, errors = shot_matrix(page, args)
     if not errors and len(shots) > MAX_SHOTS:
         errors.append("%d screenshots is more than one run takes (%d); narrow it with --states, --data, --themes or --sizes" % (len(shots), MAX_SHOTS))
     if errors:
@@ -944,19 +1015,42 @@ def cmd_shots(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 3
-    out = Path(args.out) if args.out else root / "screenshots"
+    out = Path(args.out) if args.out else root / "screenshots" / side
+    server: Optional[http.server.ThreadingHTTPServer] = None
+    if run is not None:
+        base = str(run["baseUrl"]).rstrip("/")
+        if not reachable(base + "/"):
+            print(
+                "Cannot capture: nothing answers at %s. %s, then run this again." % (base, "Start it with `%s`" % run["start"] if run.get("start") else "Start it"),
+                file=sys.stderr,
+            )
+            return 3
+    else:
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(ReviewHandler, directory=str(root)))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = "http://127.0.0.1:%d/" % server.server_address[1]
     out.mkdir(parents=True, exist_ok=True)
-
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(ReviewHandler, directory=str(root)))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    base = "http://127.0.0.1:%d/" % server.server_address[1]
     sandbox = not args.no_sandbox
     try:
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(args.jobs, len(shots)))) as pool:
             failures = list(pool.map(lambda shot: headless_shot(browser, base + str(shot["url"]), out / str(shot["file"]), int(shot["width"]), int(shot["height"]), sandbox), shots))  # type: ignore[call-overload]
     finally:
-        server.shutdown()
-        server.server_close()
+        if server is not None:
+            server.shutdown()
+            server.server_close()
+    # What the prototype shows that production has no recorded way to reach stays unverified, and is said so.
+    unmapped: List[str] = []
+    if args.production and surface is not None:
+        prototype = surface.get("prototype")
+        prototype_run = prototype.get("run") if isinstance(prototype, dict) else None
+        if isinstance(prototype_run, dict) and isinstance(prototype_run.get("states"), dict):
+            expected = list(prototype_run["states"])
+        elif page is not None:
+            defaults = argparse.Namespace(sizes="390x844", states=None, variants=None, data=None, themes=None)
+            expected = sorted({str(shot["name"]) for shot in shot_matrix(page, defaults)[0]})
+        else:
+            expected = []
+        unmapped = [name for name in expected if name not in run["states"]]  # type: ignore[index,operator]
     taken = []
     for shot, failure in zip(shots, failures):
         if failure:
@@ -977,7 +1071,7 @@ def cmd_shots(args: argparse.Namespace) -> int:
                     print("WARNING: contact sheet %d not written: %s" % (index, failure), file=sys.stderr)
                 else:
                     sheets.append(name)
-    report = {"schemaVersion": 1, "root": root.as_posix(), "page": page["path"], "out": out.as_posix(), "shots": shots, "sheets": sheets}
+    report = {"schemaVersion": 1, "root": root.as_posix(), "side": side, "base": base, "out": out.as_posix(), "shots": shots, "sheets": sheets, "unmapped": unmapped}
     write_json(out / "shots.json", report)
     failed = [shot for shot in shots if shot.get("error")]
     if args.json:
@@ -988,6 +1082,8 @@ def cmd_shots(args: argparse.Namespace) -> int:
             print("  contact sheet: %s" % (out / name).as_posix())
         for shot in failed[:8]:
             print("  failed %s: %s" % (shot["file"], shot["error"]), file=sys.stderr)
+        if unmapped:
+            print("  no production URL recorded for: %s. These stay unverified." % ", ".join(unmapped))
         if sheets:
             print("Read the contact sheet first, then open only the screenshots that look wrong. A sheet shows layout, not detail.")
     if not taken:
@@ -1625,7 +1721,10 @@ def build_parser() -> argparse.ArgumentParser:
     shots = sub.add_parser("shots", help="Screenshot every state at each size, theme and data set, with contact sheets; needs Chrome or Edge")
     shots.add_argument("path", help="Design project folder, e.g. designs/orders")
     shots.add_argument("--page", default="index.html", help="Page to capture, relative to the folder (default index.html)")
-    shots.add_argument("--out", help="Folder for the PNGs, shots.json and sheets (default <path>/screenshots)")
+    shots.add_argument("--production", action="store_true", help="Capture the running product from the contract's production.run instead of the prototype")
+    shots.add_argument("--surface", help="Contract surface id, when the project has several")
+    shots.add_argument("--allow-remote", action="store_true", help="Accept a run.baseUrl that is not on this machine")
+    shots.add_argument("--out", help="Folder for the PNGs, shots.json and sheets (default <path>/screenshots/prototype, or /production)")
     shots.add_argument("--sizes", default="390x844,1280x800", help="Viewports as WIDTHxHEIGHT (default 390x844,1280x800)")
     shots.add_argument("--states", help="Comma-separated states (default: all)")
     shots.add_argument("--variants", help="Comma-separated variants (default: all)")

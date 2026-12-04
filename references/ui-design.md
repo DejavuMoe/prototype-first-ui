@@ -21,8 +21,8 @@ screen opened a hundred times a day is designed for speed, one seen once for
 clarity.
 
 Starting from an idea with no interface, write and confirm the brief first
-([shape](workflow.md#shape)). Bringing an existing product under a prototype is
-[adopt](workflow.md#lifecycle-h--adopt-bring-an-existing-product-under-the-prototype):
+([shape](playbooks/shape.md)). Bringing an existing product under a prototype is
+[adopt](playbooks/adopt.md):
 match it exactly before improving anything.
 
 For a revision, extend the selected design; do not restart exploration or change
@@ -61,7 +61,7 @@ nothing.
    desktop and phone width, nothing more: loading, empty, error and permission
    states, the worst-case data set, the second theme and motion are built once,
    on the chosen direction, at the
-   [language freeze](workflow.md#b3-language-freeze). Say what was left out so
+   [language freeze](playbooks/language.md). Say what was left out so
    nobody reads a direction as finished. Where a state is the point of the
    direction (an empty first run, an error-heavy flow), include that state in
    all of them.
@@ -87,7 +87,7 @@ variants converged while you built them, cut one and say so.
 
 After the choice: remove the other variant views, record each direction and why
 it was chosen or rejected in `foundations.md`, and
-[freeze the language](workflow.md#b3-language-freeze) on that key screen before
+[freeze the language](playbooks/language.md) on that key screen before
 building a second one. If the user leaned toward a direction without choosing,
 run another round diverging around it. Product UI still needs explicit approval
 of the resulting prototype before production changes.
@@ -95,8 +95,10 @@ of the resulting prototype before production changes.
 ## Choose the build medium
 
 - The project's own stack when it can render the affected states cheaply
-  (Storybook, SwiftUI or Compose previews, Flutter, an isolated route) and the
-  change is component-level.
+  (Storybook, SwiftUI or Compose previews, Flutter, an isolated route). This
+  is the first choice for a change to an existing product: the prototype is
+  made of the real components, so less is lost on the way to production. See
+  the rules below.
 - In a browser, build on native elements before scripts or libraries
   ([web platform](web-platform.md)) and start components from
   [recipes](recipes.md).
@@ -106,6 +108,28 @@ of the resulting prototype before production changes.
   copy slots and the [spec page](design-system.md#the-spec-page). Add no build system for a static screen.
 - HTML imitating native apps is an approximation; list what it cannot show
   ([interaction](interaction.md#what-a-prototype-can-prove)).
+
+A prototype built in the project's stack is held to the same gate as an HTML
+one:
+
+- Its source lives under `designs/<project>/` (stories, preview targets,
+  fixtures) and imports the project's components. Production never imports
+  from `designs/`.
+- If the preview tool needs one line of configuration outside `designs/` to
+  find those files, that is a durable project change: make it once, with the
+  user's agreement, in its own commit.
+- Every state is reachable by its own URL or preview target with fixture data,
+  not through a logged-in session or live services.
+- Record how to reach them in `ui-contract.json` as `prototype.run`: the start
+  command, the base URL and the path of each state
+  ([shots](tooling.md#shots)). `pfui.py shots` then captures them like any
+  other prototype.
+- List the prototype's own files in `prototype.files`. The approval covers
+  those files; a later change to a shared production component is not caught
+  by the fingerprint, so compare screenshots again before implementing
+  ([verify](playbooks/verify.md)).
+- A change that needs a new or altered shared component is prototyped as a
+  copy under `designs/` first; the component itself changes at `implement`.
 
 ## Profiles by surface type
 

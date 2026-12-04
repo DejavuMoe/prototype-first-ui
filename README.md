@@ -40,6 +40,10 @@ product ─ audit ─ adopt ┘     │          │                            
 
 ## What an agent gets
 
+- **One page per mode.** [Workflow](references/workflow.md) routes to twelve
+  short playbooks; each says what the agent owns, the steps, a done condition
+  that can be checked, and what to report. `pfui.py status` tells a fresh
+  session which one it is in.
 - **Seven first principles** that every rule derives from, so the agent can
   reason about a case no rule covers.
 - **Four stops for a new product or a redesign**: a confirmed brief, two or
