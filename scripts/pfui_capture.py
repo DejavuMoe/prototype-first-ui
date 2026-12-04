@@ -30,7 +30,9 @@ WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 SETTLE = (
     "new Promise(function (done) {"
     " var fonts = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();"
-    " fonts.then(function () { requestAnimationFrame(function () { requestAnimationFrame(function () { done(true); }); }); });"
+    # A headless browser may draw no frame at all, so the two frames are waited for only briefly.
+    " fonts.then(function () { var spare = setTimeout(function () { done(false); }, 200);"
+    " requestAnimationFrame(function () { requestAnimationFrame(function () { clearTimeout(spare); done(true); }); }); });"
     " setTimeout(function () { done(false); }, 3000);"
     "})"
 )
