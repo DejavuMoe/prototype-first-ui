@@ -21,6 +21,7 @@ REPORT_WRITER = SCRIPT_DIR / "write_report.py"
 CASES = [
     "content-audit",
     "workflow-gates",
+    "approval-fingerprint",
     "package-validation",
     "javascript-syntax",
     "project-scaffold",

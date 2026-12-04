@@ -40,9 +40,10 @@ product routes or UI approval commits.
   design project are visual and interaction truth. Explicitly approved copy is
   content truth.
 - Keep design-only and production implementation commits separate.
-- Record explicit approval in `design-review.json` and set the matching
-  `ui-contract.json` surface status to `approved`; include all reviewed local
-  dependencies in its prototype mappings before implementation.
+- Record explicit approval with `python <skill>/scripts/pfui.py approve`, which
+  fingerprints the reviewed files and sets the matching `ui-contract.json`
+  surface to `approved`; list all reviewed local dependencies in its prototype
+  mappings first. An edit after approval returns the file to `needs-review`.
 - Build success alone is not UI completion; run and compare the real product.
 
 ## Content firewall

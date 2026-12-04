@@ -184,6 +184,77 @@ def local_markdown_targets(root: Path, markdown_path: Path, text: str) -> Iterab
         yield raw_target, resolved
 
 
+FENCE = re.compile(r"^(?:```|~~~).*$", re.MULTILINE)
+INLINE_CODE = re.compile(r"`((?:[^`\n]|\n(?!\n))+)`")
+ADD_PARSER = re.compile(r"add_parser\(\s*\"([a-z][a-z-]*)\"")
+PFUI_CALL = re.compile(r"pfui\.py\s+([a-z][a-z-]*)(?:\s+([a-z][a-z-]*(?:\\?\|[a-z][a-z-]*)*))?")
+SCRIPT_PATH = re.compile(r"scripts/([A-Za-z_][A-Za-z0-9_]*\.(?:py|js))")
+# History and migration notes name commands as they were.
+COMMAND_DOC_EXEMPT = {"CHANGELOG.md"}
+
+
+def code_spans(text: str) -> List[str]:
+    """Fenced blocks and inline code of a Markdown file: where commands are written."""
+    spans: List[str] = []
+    for index, part in enumerate(FENCE.split(text)):
+        if index % 2:
+            spans.append(part)
+        else:
+            spans.extend(INLINE_CODE.findall(part))
+    return spans
+
+
+def command_table(root: Path) -> Tuple[Set[str], Dict[str, str], Dict[str, Set[str]]]:
+    """pfui.py commands, the script behind each pass-through command, and that script's own commands."""
+    try:
+        source = (root / "scripts" / "pfui.py").read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return set(), {}, {}
+    passthrough: Dict[str, str] = {}
+    match = re.search(r"^PASSTHROUGH = (\{.*\})$", source, re.MULTILINE)
+    if match:
+        try:
+            value = ast.literal_eval(match.group(1))
+            passthrough = {str(key): str(module) for key, module in value.items()}
+        except (ValueError, SyntaxError):
+            pass
+    nested: Dict[str, Set[str]] = {}
+    for module in passthrough.values():
+        try:
+            nested[module] = set(ADD_PARSER.findall((root / "scripts" / (module + ".py")).read_text(encoding="utf-8")))
+        except (OSError, UnicodeError):
+            nested[module] = set()
+    return set(ADD_PARSER.findall(source)) | set(passthrough), passthrough, nested
+
+
+def validate_commands(root: Path, relative: str, text: str, table: Tuple[Set[str], Dict[str, str], Dict[str, Set[str]]], validation: Validation) -> None:
+    """Every command a document shows must exist, and be written the one way the skill documents."""
+    commands, passthrough, nested = table
+    if "<skill-dir>" in text:
+        validation.error("%s: write the skill folder as <skill>, not <skill-dir>" % relative)
+    for name in sorted(set(SCRIPT_PATH.findall(text))):
+        if not (root / "scripts" / name).is_file():
+            validation.error("%s: names scripts/%s, which does not exist" % (relative, name))
+    if not commands:
+        return
+    wrapped = {module: alias for alias, module in passthrough.items()}
+    direct = re.compile(r"\b(%s)\.py\s+-{0,2}[a-z]" % "|".join(sorted(re.escape(module) for module in wrapped))) if wrapped else None
+    for span in code_spans(text):
+        for command, argument in PFUI_CALL.findall(span):
+            if command not in commands:
+                validation.error("%s: `pfui.py %s` is not a pfui.py command" % (relative, command))
+                continue
+            choices = nested.get(passthrough.get(command, ""), set())
+            # A script with one command of its own (scaffold) takes options next, not a command.
+            if argument and len(choices) > 1:
+                for word in re.split(r"\\?\|", argument):
+                    if word not in choices:
+                        validation.error("%s: `pfui.py %s %s` is not a command of %s.py" % (relative, command, word, passthrough[command]))
+        if direct:
+            for module in sorted(set(direct.findall(span))):
+                validation.error("%s: run %s.py as `pfui.py %s ...`; documents show one way to run each tool" % (relative, module, wrapped[module]))
+
+
 def validate_evals(path: Path, validation: Validation) -> None:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -288,6 +359,7 @@ def validate_directory(root: Path, *, run_node: bool = True) -> Validation:
     casefold_paths: Dict[str, str] = {}
     python_files: List[Path] = []
     javascript_files: List[Path] = []
+    commands = command_table(root)
     for path in all_paths:
         relative = path.relative_to(root)
         relative_posix = relative.as_posix()
@@ -337,6 +409,8 @@ def validate_directory(root: Path, *, run_node: bool = True) -> Validation:
                         continue
                     if not resolved.exists():
                         validation.error("Broken local Markdown link in %s: %s" % (relative_posix, raw_target))
+                if relative_posix not in COMMAND_DOC_EXEMPT:
+                    validate_commands(root, relative_posix, text, commands, validation)
             if path.suffix.lower() == ".py":
                 python_files.append(path)
                 try:

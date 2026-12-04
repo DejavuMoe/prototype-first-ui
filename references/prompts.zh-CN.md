@@ -164,12 +164,12 @@ $prototype-first-ui audit
 
 ```text
 $prototype-first-ui approve
-我批准当前的 designs/<project>/index.html，登记批准状态并创建纯设计提交。
+我批准当前的 designs/<project>/index.html，登记批准并提交设计。
 ```
 
 ```text
 $prototype-first-ui implement
-实现设计提交 <SHA> 中已批准的 designs/<project>/index.html，本次范围为 <功能>，
+实现已批准的 designs/<project>/index.html，本次范围为 <功能>，
 包括它的动效表和最坏情况数据。
 ```
 

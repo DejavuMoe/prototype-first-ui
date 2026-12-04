@@ -1,10 +1,11 @@
 # Tooling reference
 
 Everything here is optional, standard-library Python 3.9+ under
-`<skill>/scripts/`. `pfui.py` is the front door; the other scripts remain
-usable directly. Commands print human-readable output; `doctor`, `status`,
-`check`, `lint` and `tokens check` also print stable JSON with `--json`. Exit
-codes: 0 pass, 1 findings or failure, 2 usage error. Nothing installs
+`<skill>/scripts/`. `pfui.py` is the front door, and the documents show every
+command through it. Commands print human-readable output; `doctor`, `status`,
+`check`, `shots`, `compare`, `lint` and `tokens check` also print stable JSON
+with `--json`. Exit codes: 0 pass, 1 findings or failure, 2 usage error, 3
+this machine cannot do it (`shots` with no usable browser). Nothing installs
 packages, uploads files or binds beyond 127.0.0.1.
 
 ## Commands
@@ -12,14 +13,18 @@ packages, uploads files or binds beyond 127.0.0.1.
 | Command | Purpose |
 |---|---|
 | `pfui.py doctor [path] [--json]` | Git and repository state, browsers, automation (Playwright, adb, xcrun), detected stack (frameworks, component and motion libraries), platforms, token sources and design deliverables |
-| `pfui.py status [root] [--json]` | Each deliverable's kind, platform, review status per file, contract surfaces, last commit, uncommitted changes and next step |
+| `pfui.py status [root] [--json]` | Where each deliverable stands and how to resume: stop, review status per file, whether each approval still covers its files, who acts next (`waitingOn`: `user` or `agent`) and the next command |
 | `pfui.py init <kind> [options]` | Scaffold `system`, `app` or `site` |
 | `pfui.py serve [dir] [--port 8765]` | Static preview on 127.0.0.1 plus the review harness at `/__pfui/review.html` |
+| `pfui.py shots <project> [--states ...] [--sizes ...] [--json]` | Screenshots of every state, size, theme and data set, with contact sheets |
+| `pfui.py compare <prototype-shots> <production-shots>` | Screenshot pairs by file name, side by side, with the share of pixels that differ |
 | `pfui.py check [root] [--final] [--strict] [--json]` | All applicable checks under a root |
 | `pfui.py tokens check\|build\|ramp\|contrast ...` | DTCG token validation, contrast, platform builds, OKLCH ramps |
 | `pfui.py lint [paths] [--platform P] [--strict] [--json] [--list-rules]` | Static design lint |
 | `pfui.py content seed\|static-scan\|check ...` | Content inventory for product UI copy |
+| `pfui.py approve <project> [--asset F] --evidence "..."` | Record the user's approval and fingerprint the files it covers ([review contract](design-review.md#recording-an-approval)) |
 | `pfui.py gate review\|approval\|contract\|sources\|structure\|design-scope\|implementation-gate ...` | Product UI gates |
+| `pfui.py scaffold --project-name N --project-slug S [...]` | `AGENTS.md`, `README.md` and `docs/product/constraints.md` templates; keeps existing files, never touches Git |
 
 `<root>` defaults to `designs/` when it exists, otherwise the current folder.
 
@@ -95,12 +100,42 @@ harness page itself. `serve` blocks until stopped: start it as a background proc
 in another terminal), report its URL, and stop it (Ctrl+C or the host's stop
 command) when the review ends.
 
+## shots
+
+```sh
+pfui.py shots designs/orders
+pfui.py shots designs/orders --states ready,empty --themes light,dark --data worst
+pfui.py shots designs/orders --page system.html --sizes 1280x800 --no-sheet
+```
+
+Serves the project on 127.0.0.1 for the length of the run and drives a local
+Chrome or Edge without a window. By default it takes every state of
+`index.html` at 390x844 and 1280x800 for each data set the page declares, in
+the page's own theme. Into `<project>/screenshots` (or `--out`) it writes:
+
+- one PNG per combination, named by what it shows: `ready_390_worst.png`,
+  `dense_empty_1280_dark_demo.png` (variant, state, width, theme, data set).
+  Capture production under the same names and `pfui.py compare` pairs them;
+- `shots.json`: each file with its URL, requested and rendered size, and any
+  failure;
+- `sheet-1.png`, ...: contact sheets with every screenshot at 0.3 scale under
+  its label, each sheet at most 1560px on an edge.
+
+Read a sheet first to find a state that broke, clipped or went blank, then open
+only those screenshots at full size. A sheet shows layout, not detail: text,
+contrast and alignment are judged on the full screenshot, and motion,
+interaction and scrolling are not in a screenshot at all. The viewport is
+captured, not the whole scroll height. Exit 3 means no usable browser: say the
+rendered result was not seen. In a container or as root, add `--no-sandbox`.
+
 ## check
 
 Finds and validates, under the root:
 
 - `design-review.json`: statuses, unique paths, approval evidence only when
-  approved, files exist.
+  approved, files exist, and whether each approved file and its dependencies
+  still match the fingerprint (a warning while drafting, an error with
+  `--final`).
 - `ui-contract.json`: draft-phase rules, or approved-phase with `--final`.
 - `design-sources.json`: roles, trust, permissions, sanitization.
 - `content-inventory.json`: gaps are warnings while drafting, errors with
@@ -227,18 +262,20 @@ pfui.py gate design-scope --repo .
 pfui.py gate review --project-dir designs/<name>
 pfui.py gate approval --project-dir designs/<name> --asset-path index.html
 pfui.py gate contract --project-dir designs/<name> --phase approved --asset-path index.html
-pfui.py gate implementation-gate --repo . --project-dir designs/<name> --asset-path index.html --design-commit <sha>
+pfui.py approve designs/<name> --asset index.html --evidence "<the user's words>"
+pfui.py gate implementation-gate --project-dir designs/<name> --asset-path index.html
 ```
 
 - `design-scope` allows `designs/**`, `docs/ui/**` and this skill's own
   project-local install folder; add `--allow-constraints` or `--allow-agents`
   only when the user asked to change `docs/product/constraints.md` or
   `AGENTS.md`.
-- Approval needs both records: the asset `approved` with evidence in
-  `design-review.json`, and the matching `ui-contract.json` surface `status`
-  set to `approved` (`implemented` after it ships).
-- `python <skill>/scripts/bootstrap.py scaffold ...` writes `AGENTS.md`,
-  `README.md` and `docs/product/constraints.md` templates, keeps existing files
-  and never touches Git.
+- Approval needs both records: the asset `approved` with evidence and a
+  fingerprint in `design-review.json`, and the matching `ui-contract.json`
+  surface `status` set to `approved` (`implemented` after it ships).
+  `pfui.py approve` writes both.
+- `implementation-gate` compares the files on disk with the fingerprint and
+  needs no Git history. `--design-commit <sha>` adds the stricter check that
+  the approval sits in a design-only commit.
 
 See [workflow](workflow.md) and [review contract](design-review.md).

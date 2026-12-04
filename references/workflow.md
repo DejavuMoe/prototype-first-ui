@@ -29,8 +29,8 @@ chosen direction
 design draft
   └─ refine: states → interaction → motion → stress test → critique
   └─ needs-review → revise | changes-requested | explicit approve
-approved design-only commit
-  └─ implement one slice → verify
+approved design, fingerprinted
+  └─ implementation gate → implement one slice → verify
 aligned product
   └─ change: prototype first → approve → implement → verify
   └─ sync whenever the two disagree
@@ -55,7 +55,7 @@ small the diff is.
 
 | Lane | What belongs in it | Rule |
 |---|---|---|
-| **Design change** | Anything a user would experience differently: layout, navigation, flow, hierarchy, wording, a new or removed element or state, interaction behaviour, added or changed motion, a visual direction | Prototype first, explicit approval of the exact deliverable, design-only commit, implementation gate, one slice |
+| **Design change** | Anything a user would experience differently: layout, navigation, flow, hierarchy, wording, a new or removed element or state, interaction behaviour, added or changed motion, a visual direction | Prototype first, explicit approval of the exact deliverable recorded with `pfui.py approve`, implementation gate, one slice |
 | **Defect repair** | Production failing a standard it was already meant to meet, with one correct answer: contrast below minimum, overflow or clipping, a missing focus ring or accessible name, a target under the minimum, a broken reduced-motion path, sticky hover or input zoom on touch, a layout shift, raw `NaN` or `1 items`, and any drift from the approved prototype | May be fixed directly in production. Keep the diff minimal, commit it separately as `fix(ui): ...`, list every repair in the report, and update the prototype in the same change when the two would otherwise disagree |
 
 A repair becomes a design change the moment there is more than one right
@@ -142,12 +142,12 @@ emulation alone; say which findings were seen and which were inferred from code.
 
 Product UI work expects `AGENTS.md` and `docs/product/constraints.md` (with the
 content profile). When they are missing, propose creating them with the
-non-destructive `python <skill-dir>/scripts/bootstrap.py scaffold --repo .
---project-name "<Name>" --project-slug <slug> --surface-type operational
---content-profile operational-strict`. It only writes templates, keeps existing
-files and never touches Git history. These are durable project files: create
-them only with the user's agreement, and pass `--allow-agents
---allow-constraints` to `design-scope` for that change.
+non-destructive `pfui.py scaffold --repo . --project-name "<Name>"
+--project-slug <slug> --surface-type operational --content-profile
+operational-strict`. It only writes templates, keeps existing files and never
+touches Git history. These are durable project files: create them only with the
+user's agreement, and pass `--allow-agents --allow-constraints` to
+`pfui.py gate design-scope` for that change.
 
 Create `docs/ui/capabilities.md` from the template. Evidence should include:
 
@@ -261,8 +261,9 @@ Before any second screen:
 2. Finish the key screen to the full bar, which the direction round skipped
    on purpose: every state, interaction, motion, the worst case, both themes
    when both are in scope.
-3. Present the two together and stop. Approval of the language is recorded for
-   `system.html` in `design-review.json`, with a design commit.
+3. Present the two together and stop. Record the approval of the language
+   with `pfui.py approve designs/<project> --asset system.html --evidence
+   "<their words>"` and commit the design.
 4. From here the remaining screens use only what the page holds. A screen that
    needs something new adds it to the page in the same change and names it in
    the review; a change to an existing rule or scale step reopens the language
@@ -271,13 +272,15 @@ Before any second screen:
 ### B4. Content and runtime review
 
 - Enforce `references/content-contract.md`.
-- Serve over HTTP (`pfui.py serve`, kept running in the background) and inspect
+- Capture every state with `pfui.py shots` where a browser is found and read
+  the contact sheet first. Serve over HTTP (`pfui.py serve`, kept running in
+  the background) and inspect
   interactions, errors, and screenshots of every state and variant; switch to
   the worst-case data set; play motion slowed and reduced; run the critique
   checks, fix blockers and collect the questions for the reviewer.
 - Capture rendered DOM strings and text-bearing attributes from each state URL.
 - Create/update `content-inventory.json`.
-- Run `scripts/content_audit.py check` after classification.
+- Run `pfui.py content check` after classification.
 - Record the deliverable `needs-review`.
 - Run design-scope, contract, sources, and content checks.
 - Present and stop.
@@ -313,40 +316,49 @@ in place. Unless the user asks for exploration, produce one coherent extension.
 
 ## Lifecycle D — approval
 
-Approval is a state transition, not a mood. Require the exact deliverable path or
-an unambiguous immediately preceding version.
+Approval is a state transition, not a mood. It is the user's answer to a
+deliverable that was presented as `needs-review`: require the exact path or an
+unambiguous immediately preceding version, and never record it for a file the
+user has not been shown.
 
-1. Record the same path as `approved` in `design-review.json` with actual user
-   approval evidence, following [the review contract](design-review.md), and
-   set the matching `ui-contract.json` surface `status` to `approved`. Surface
-   statuses: `prototype` while drafting, `needs-review`, `approved`,
-   `implemented` once Lifecycle E lands, `drift` when sync finds a mismatch.
-   `pfui.py check` flags a surface and review record that disagree.
-2. Re-capture strings; no unclassified or removal-pending content may remain.
-3. Validate source roles and UI contract.
-4. Run:
+1. Re-capture strings; no unclassified or removal-pending content may remain.
+2. Record the approval:
 
 ```bash
-python <skill-dir>/scripts/validate_workflow.py approval \
-  --project-dir designs/<project> \
-  --asset-path <approved-file>
+python <skill>/scripts/pfui.py approve designs/<project> \
+  --asset <approved-file> --evidence "<the user's words, or a reference to them>"
 ```
 
-5. Create a design-only commit:
+   It refuses a file that is not `needs-review`, a missing `--evidence`, and
+   a contract, content inventory or source register that is not ready for
+   implementation; a refusal writes nothing. Otherwise it sets the file to
+   `approved` in `design-review.json`, moves the matching `ui-contract.json`
+   surface to `approved`, and stores a fingerprint: the content hash of the
+   file and of every prototype file the surface declares
+   ([review contract](design-review.md)). Surface statuses: `prototype` while
+   drafting, `needs-review`, `approved`, `implemented` once Lifecycle E lands,
+   `drift` when sync finds a mismatch.
+3. Commit the design on its own where the history allows it:
 
 ```text
 design: approve <workflow>
 ```
 
-6. Validate the implementation gate against that commit before production edits:
+4. Pass the implementation gate before any production edit:
 
 ```bash
-python <skill-dir>/scripts/validate_workflow.py implementation-gate \
-  --repo . \
-  --project-dir designs/<project> \
-  --asset-path <approved-file> \
-  --design-commit <commit-sha>
+python <skill>/scripts/pfui.py gate implementation-gate \
+  --project-dir designs/<project> --asset-path <approved-file>
 ```
+
+The gate compares the files on disk with the fingerprint, so it holds through
+a squash merge, a rebase or a commit that also carries code, and it closes the
+moment a reviewed file or its mapping changes. An edit after approval returns
+the file to `needs-review`; `pfui.py check` and `pfui.py status` report an
+approval that no longer covers its files. A team that requires the approval in
+a commit of its own adds `--design-commit <sha>`, which also checks that the
+commit is an ancestor of `HEAD` and touches only the design project and
+`docs/ui/`.
 
 ## Lifecycle E — implementation
 
@@ -385,7 +397,8 @@ Repeat content capture against production rather than trusting prototype invento
 
 Tests prove behaviour, not appearance. For every changed state, capture the
 prototype and production at the same size, theme, data and state under the same
-file name in two folders, run `pfui.py compare <prototype-shots>
+file name in two folders (`pfui.py shots` writes the prototype side and names
+each file by what it shows), run `pfui.py compare <prototype-shots>
 <production-shots>` for the side-by-side page and the share of pixels that
 differ, show the pairs, and list each difference in three groups: wording, token
 values (colour, size, spacing, radius, duration), and component states. Give
@@ -480,35 +493,31 @@ From then on the product is **aligned**:
 phase, or approved phase with `--final`, plus review/contract consistency),
 design sources, the content inventory, tokens and the design lint. Structure,
 design-scope, approval and the implementation gate run separately.
-`pfui.py gate <command>` and `pfui.py content <command>` are equivalent to the
-scripts shown.
+Each line below is run as `python <skill>/scripts/pfui.py ...`.
 
 ```bash
-# Validate the skill package itself
-python <skill-dir>/scripts/validate_skill.py --skill-dir <skill-dir>
-
 # Repository structure
-python <skill-dir>/scripts/validate_workflow.py structure --repo . \
-  --project-dir designs/<project>
+pfui.py gate structure --repo . --project-dir designs/<project>
 
 # No accidental production edits during design
-python <skill-dir>/scripts/validate_workflow.py design-scope --repo .
+pfui.py gate design-scope --repo .
 
 # UI contract
-python <skill-dir>/scripts/validate_workflow.py contract \
-  --project-dir designs/<project> --phase approved --asset-path <approved-file>
+pfui.py gate contract --project-dir designs/<project> --phase approved \
+  --asset-path <approved-file>
 
 # Multimodal source roles, when present
-python <skill-dir>/scripts/validate_workflow.py sources \
-  --project-dir designs/<project>
+pfui.py gate sources --project-dir designs/<project>
 
 # Content inventory
-python <skill-dir>/scripts/content_audit.py check \
-  --inventory designs/<project>/content-inventory.json
+pfui.py content check --inventory designs/<project>/content-inventory.json
 
-# Exact project-owned approval
-python <skill-dir>/scripts/validate_workflow.py approval \
-  --project-dir designs/<project> --asset-path <file>
+# Approval recorded for this exact file
+pfui.py gate approval --project-dir designs/<project> --asset-path <file>
+
+# The files on disk are still the approved deliverable
+pfui.py gate implementation-gate --project-dir designs/<project> \
+  --asset-path <approved-file>
 ```
 
 ## Commit grammar

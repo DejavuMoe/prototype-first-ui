@@ -2,17 +2,24 @@
 """prototype-first-ui command line: one entry point for agents and people.
 
   doctor    What this machine and project can do (browsers, automation, stack).
-  status    Design deliverables, review states and the next step for each.
+  status    Where each deliverable stands, who acts next and the next command.
   init      Scaffold a design system, app prototype or site prototype.
   serve     Localhost preview plus a review harness (states x variants x data
             x widths x themes, slow and reduced motion).
+  shots     Screenshot every state at each size, theme and data set with a
+            local Chrome or Edge, plus contact sheets to read first.
+  compare   Pair prototype and production screenshots and measure the difference.
   check     Run every applicable check under a path: review records, contracts,
             sources, content inventory, tokens (with contrast) and design lint.
   lint      Design lint (see design_lint.py --help).
   tokens    Design tokens: check | build | ramp | contrast (design_tokens.py).
   content   Content inventory: seed | static-scan | check (content_audit.py).
+  approve   Record the user's approval of one deliverable and fingerprint the
+            files it covers, so later edits are caught.
   gate      Workflow gates: review | approval | contract | sources | structure |
             design-scope | implementation-gate (validate_workflow.py).
+  scaffold  AGENTS.md, README.md and docs/product/constraints.md templates
+            (bootstrap.py).
 
 Standard library only (Python 3.9+). Nothing here uploads, installs or
 publishes; serve binds to 127.0.0.1 only.
@@ -83,7 +90,7 @@ def spec_page(gallery: str, stylesheet: str) -> str:
     page = page.replace("<!-- pfui:toc -->", SPEC_TOC)
     page = page.replace("<!-- pfui:language -->", SPEC_LANGUAGE)
     return page.replace("<!-- pfui:patterns -->", SPEC_PATTERNS)
-PASSTHROUGH = {"lint": "design_lint", "tokens": "design_tokens", "content": "content_audit", "gate": "validate_workflow"}
+PASSTHROUGH = {"lint": "design_lint", "tokens": "design_tokens", "content": "content_audit", "gate": "validate_workflow", "scaffold": "bootstrap"}
 
 
 def safe_output() -> None:
@@ -338,11 +345,55 @@ def print_doctor(report: Dict[str, object]) -> None:
 # --------------------------------------------------------------------------
 
 NEXT_STEP = {
-    "draft": "Finish the draft: render every state, run `pfui.py check`, then mark needs-review and present it.",
-    "needs-review": "Waiting for the user's explicit approval of this exact file (praise or change requests are not approval).",
+    "draft": "Finish the draft: render every state, run `pfui.py check {project}`, then mark needs-review and present it.",
+    "needs-review": "Waiting for the user's explicit approval of this exact file (praise or change requests are not approval). Once given: `pfui.py approve {project} --asset {asset} --evidence \"<their words>\"`.",
     "changes-requested": "Revise, re-render and re-check, then return it to needs-review.",
-    "approved": "Approved. Product UI: commit design-only, then `pfui.py gate implementation-gate` before production edits.",
 }
+APPROVED_NEXT = {
+    "missing": "Approved, but nothing ties the approval to these files. If they are what the user approved, run `pfui.py approve {project} --asset {asset}`; otherwise return it to needs-review.",
+    "changed": "Changed since it was approved, so the approval no longer covers it. Set it back to needs-review, present it again and wait.",
+    "current": "Approved and unchanged.",
+}
+SURFACE_NEXT = {
+    "approved": "Run `pfui.py gate implementation-gate --project-dir {project} --asset-path {asset}`, then implement one slice and set the surface to implemented.",
+    "implemented": "Implemented. Verify against production with `pfui.py compare`; a later change starts in the prototype.",
+    "drift": "Prototype and production disagree. Classify each mismatch (sync) before editing either side.",
+}
+
+
+def approval_state(project: Path, asset: Dict[str, object], contract: object) -> str:
+    """Whether the files on disk are still what an approval covers: current, changed or missing."""
+    import validate_workflow
+
+    fingerprint = asset.get("fingerprint")
+    if fingerprint is None:
+        return "missing"
+    return "changed" if validate_workflow.verify_fingerprint(project, str(asset.get("path")), fingerprint, contract) else "current"
+
+
+def asset_next(project: Path, asset: Dict[str, object], contract: object) -> Dict[str, object]:
+    """One review record as a resume point: who acts next, and on what."""
+    import validate_workflow
+
+    path, status = str(asset.get("path")), str(asset.get("status"))
+    try:
+        shown = project.resolve().relative_to(Path.cwd().resolve()).as_posix()
+    except ValueError:
+        shown = project.resolve().as_posix()
+    names = {"project": shown, "asset": path}
+    entry: Dict[str, object] = {"path": asset.get("path"), "status": status}
+    if status == "approved":
+        state = approval_state(project, asset, contract)
+        entry["approval"] = state
+        steps = [APPROVED_NEXT[state]]
+        surface = validate_workflow.surface_for_asset(contract, path)
+        if state == "current" and surface is not None and surface.get("status") in SURFACE_NEXT:
+            steps.append(SURFACE_NEXT[str(surface["status"])])
+        entry["next"] = " ".join(steps).format(**names)
+    else:
+        entry["next"] = NEXT_STEP.get(status, "Unknown status; fix design-review.json.").format(**names)
+    entry["waitingOn"] = "user" if status == "needs-review" else "agent"
+    return entry
 
 
 def find_projects(root: Path) -> List[Path]:
@@ -373,8 +424,7 @@ def status_report(root: Path) -> Dict[str, object]:
         if isinstance(review, dict) and isinstance(review.get("assets"), list):
             for asset in review["assets"]:
                 if isinstance(asset, dict):
-                    status = str(asset.get("status"))
-                    assets.append({"path": asset.get("path"), "status": status, "next": NEXT_STEP.get(status, "Unknown status; fix design-review.json.")})
+                    assets.append(asset_next(project, asset, contract))
         surfaces = []
         if isinstance(contract, dict) and isinstance(contract.get("surfaces"), list):
             for surface in contract["surfaces"]:
@@ -386,6 +436,7 @@ def status_report(root: Path) -> Dict[str, object]:
             "platform": config.get("platform") if isinstance(config, dict) else None,
             "assets": assets,
             "surfaces": surfaces,
+            "waitingOn": "user" if any(asset["waitingOn"] == "user" for asset in assets) else "agent",
             "records": sorted(name for name in ("design-review.json", "ui-contract.json", "content-inventory.json", "design-sources.json", "pfui.json", "tokens.json") if (project / name).exists()),
         }
         stops = stop_report(project)
@@ -410,6 +461,8 @@ def print_status(report: Dict[str, object]) -> None:
             print("  stop: %-12s -> %s" % (entry["stop"], entry["stopNext"]))
             for message in entry.get("stopErrors") or []:
                 print("  ran ahead: %s" % message)
+        if entry["assets"]:
+            print("  waiting on: %s" % ("the user" if entry["waitingOn"] == "user" else "you"))
         for asset in entry["assets"]:
             print("  %-18s %s" % (asset["status"], asset["path"]))
             print("  %-18s -> %s" % ("", asset["next"]))
@@ -706,6 +759,244 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
 
 # --------------------------------------------------------------------------
+# shots: one screenshot per state, size, theme and data set, plus contact sheets
+# --------------------------------------------------------------------------
+
+CAPTURE_BROWSERS = ("chrome", "edge")
+APP_BINARIES = {"chrome": "Contents/MacOS/Google Chrome", "edge": "Contents/MacOS/Microsoft Edge"}
+SHOT_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
+SHEET_MAX = 1560  # the long edge a vision model reads without scaling the sheet down
+SHEET_PAD, SHEET_GAP, SHEET_LABEL, SHEET_MIN_TILE = 16, 12, 18, 150
+MAX_SHOTS = 240
+
+
+def capture_browser(explicit: Optional[str]) -> Optional[str]:
+    """A Chromium-based browser that can write a screenshot without a window."""
+    if explicit:
+        return explicit if Path(explicit).is_file() else None
+    found = detect_browsers()
+    for name in CAPTURE_BROWSERS:
+        path = found.get(name)
+        if not path:
+            continue
+        if path.endswith(".app"):
+            path = str(Path(path) / APP_BINARIES[name])
+        if Path(path).is_file():
+            return path
+    return None
+
+
+def png_size(path: Path) -> Optional[Tuple[int, int]]:
+    try:
+        with path.open("rb") as handle:
+            head = handle.read(24)
+    except OSError:
+        return None
+    if len(head) < 24 or head[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+
+
+def headless_shot(browser: str, url: str, target: Path, width: int, height: int, sandbox: bool, timeout: int = 90) -> Optional[str]:
+    """Write one screenshot; return why it failed, or None."""
+    import tempfile
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists():
+        target.unlink()
+    # Each run gets its own profile so several can go at once and none touches the user's.
+    profile = tempfile.mkdtemp(prefix="pfui-shot-")
+    command = [
+        browser, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check",
+        "--disable-extensions", "--force-device-scale-factor=1", "--user-data-dir=%s" % profile,
+        "--window-size=%d,%d" % (width, height), "--virtual-time-budget=4000", "--screenshot=%s" % target.resolve(), url,
+    ]
+    if not sandbox:
+        command.insert(1, "--no-sandbox")
+    try:
+        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", timeout=timeout, check=False)
+    except subprocess.TimeoutExpired:
+        return "timed out after %ds" % timeout
+    except OSError as exc:
+        return str(exc)
+    finally:
+        # The browser can still hold a file for a moment on Windows; a leftover temp folder is harmless.
+        shutil.rmtree(profile, ignore_errors=True)
+    if png_size(target) is None:
+        lines = [line for line in (result.stderr or "").splitlines() if line.strip()]
+        return lines[-1][:240] if lines else "the browser wrote no screenshot (exit %d)" % result.returncode
+    return None
+
+
+def shot_matrix(page: Dict[str, object], args: argparse.Namespace) -> Tuple[List[Dict[str, object]], List[str]]:
+    """Every combination to capture, each with the file name that identifies it."""
+    errors: List[str] = []
+
+    def chosen(option: Optional[str], available: Sequence[str], label: str) -> List[Optional[str]]:
+        if option is None:
+            return list(available) or [None]
+        names = [name for name in option.split(",") if name]
+        for name in names:
+            if not SHOT_ID.fullmatch(name) or (available and name not in available):
+                errors.append("unknown %s %r%s" % (label, name, "; this page has %s" % ", ".join(available) if available else ""))
+        return names or [None]
+
+    sizes: List[Tuple[int, int]] = []
+    for value in args.sizes.split(","):
+        match = re.fullmatch(r"(\d{3,4})x(\d{3,4})", value.strip())
+        if not match:
+            errors.append("--sizes takes WIDTHxHEIGHT pairs such as 390x844,1280x800; got %r" % value)
+            continue
+        sizes.append((int(match.group(1)), int(match.group(2))))
+    states = chosen(args.states, page["states"], "state")  # type: ignore[arg-type]
+    variants = chosen(args.variants, page["variants"], "variant")  # type: ignore[arg-type]
+    data_sets = chosen(args.data, page["fixtures"], "data set")  # type: ignore[arg-type]
+    themes = chosen(args.themes, ("light", "dark"), "theme") if args.themes else [None]
+    shots: List[Dict[str, object]] = []
+    for variant in variants:
+        for state in states:
+            for data in data_sets:
+                for theme in themes:
+                    for width, height in sizes:
+                        query = "&".join("%s=%s" % pair for pair in (("variant", variant), ("state", state), ("data", data), ("theme", theme)) if pair[1])
+                        name = "_".join(str(part) for part in (variant, state or "page", width, theme, data) if part)
+                        shots.append({
+                            "file": name + ".png", "state": state, "variant": variant, "data": data, "theme": theme,
+                            "width": width, "height": height, "url": "%s%s" % (page["path"], "?" + query if query else ""),
+                        })
+    return shots, errors
+
+
+def sheet_layouts(shots: Sequence[Dict[str, object]], scale: float) -> List[Dict[str, object]]:
+    """Shelf-pack scaled shots into sheets no larger than SHEET_MAX on either edge."""
+    sheets: List[Dict[str, object]] = []
+    tiles: List[Dict[str, object]] = []
+    x = y = SHEET_PAD
+    shelf = right = 0
+
+    def close() -> None:
+        if tiles:
+            sheets.append({"width": right + SHEET_PAD, "height": y + shelf + SHEET_PAD, "tiles": list(tiles)})
+
+    for shot in shots:
+        width, height = max(1, round(int(shot["width"]) * scale)), max(1, round(int(shot["height"]) * scale))  # type: ignore[call-overload]
+        box, tall = max(width, SHEET_MIN_TILE), height + SHEET_LABEL
+        if x > SHEET_PAD and x + box + SHEET_PAD > SHEET_MAX:
+            x, y, shelf = SHEET_PAD, y + shelf + SHEET_GAP, 0
+        if tiles and y + tall + SHEET_PAD > SHEET_MAX:
+            close()
+            tiles.clear()
+            x = y = SHEET_PAD
+            shelf = right = 0
+        tiles.append({"shot": shot, "x": x, "y": y, "width": width, "height": height})
+        shelf, right = max(shelf, tall), max(right, x + box)
+        x += box + SHEET_GAP
+    close()
+    return sheets
+
+
+def sheet_page(sheet: Dict[str, object], folder: Path) -> str:
+    import html
+
+    figures = []
+    for tile in sheet["tiles"]:  # type: ignore[union-attr]
+        shot = tile["shot"]
+        label = " ".join(str(part) for part in (shot["variant"], shot["state"] or "page", shot["width"], shot["theme"], shot["data"]) if part)
+        figures.append(
+            '<figure style="left:%dpx;top:%dpx"><figcaption>%s</figcaption><img src="%s" width="%d" height="%d" alt=""></figure>'
+            % (tile["x"], tile["y"], html.escape(label), html.escape((folder / str(shot["file"])).resolve().as_uri()), tile["width"], tile["height"])
+        )
+    return (
+        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Contact sheet</title>\n<style>\n"
+        "html,body{margin:0;background:#e9ebef}figure{position:absolute;margin:0}\n"
+        "figcaption{height:%dpx;font:11px/%dpx system-ui,sans-serif;color:#16181d;white-space:nowrap}\n"
+        "img{display:block;background:#fff;outline:1px solid #b9bfca}\n</style>\n</head>\n<body>\n%s\n</body>\n</html>\n"
+        % (SHEET_LABEL, SHEET_LABEL, "\n".join(figures))
+    )
+
+
+def cmd_shots(args: argparse.Namespace) -> int:
+    import concurrent.futures
+    import tempfile
+    import threading
+
+    root = Path(args.path).resolve()
+    if not root.is_dir():
+        print("ERROR: not a directory: %s" % root, file=sys.stderr)
+        return 2
+    pages = {page["path"]: page for page in build_manifest(root)["pages"]}  # type: ignore[union-attr]
+    page = pages.get(args.page)
+    if page is None:
+        print("ERROR: no page %s in %s; pages: %s" % (args.page, root, ", ".join(sorted(pages)) or "none"), file=sys.stderr)
+        return 2
+    shots, errors = shot_matrix(page, args)
+    if not errors and len(shots) > MAX_SHOTS:
+        errors.append("%d screenshots is more than one run takes (%d); narrow it with --states, --data, --themes or --sizes" % (len(shots), MAX_SHOTS))
+    if errors:
+        for message in errors:
+            print("ERROR: %s" % message, file=sys.stderr)
+        return 2
+    browser = capture_browser(args.browser)
+    if browser is None:
+        print(
+            "Cannot capture: %s. Open the review harness in a browser instead (`pfui.py serve`), "
+            "and report the rendered result as not seen if there is none." % ("no file at %s" % args.browser if args.browser else "no Chrome or Edge found"),
+            file=sys.stderr,
+        )
+        return 3
+    out = Path(args.out) if args.out else root / "screenshots"
+    out.mkdir(parents=True, exist_ok=True)
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(ReviewHandler, directory=str(root)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = "http://127.0.0.1:%d/" % server.server_address[1]
+    sandbox = not args.no_sandbox
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(args.jobs, len(shots)))) as pool:
+            failures = list(pool.map(lambda shot: headless_shot(browser, base + str(shot["url"]), out / str(shot["file"]), int(shot["width"]), int(shot["height"]), sandbox), shots))  # type: ignore[call-overload]
+    finally:
+        server.shutdown()
+        server.server_close()
+    taken = []
+    for shot, failure in zip(shots, failures):
+        if failure:
+            shot["error"] = failure
+        else:
+            shot["rendered"] = list(png_size(out / str(shot["file"])) or ())
+            taken.append(shot)
+
+    sheets: List[str] = []
+    if taken and not args.no_sheet:
+        with tempfile.TemporaryDirectory(prefix="pfui-sheet-") as scratch:
+            for index, sheet in enumerate(sheet_layouts(taken, args.sheet_scale), start=1):
+                source = Path(scratch) / ("sheet-%d.html" % index)
+                design_tokens.write_text_lf(source, sheet_page(sheet, out))
+                name = "sheet-%d.png" % index
+                failure = headless_shot(browser, source.resolve().as_uri(), out / name, int(sheet["width"]), int(sheet["height"]), sandbox)  # type: ignore[call-overload]
+                if failure:
+                    print("WARNING: contact sheet %d not written: %s" % (index, failure), file=sys.stderr)
+                else:
+                    sheets.append(name)
+    report = {"schemaVersion": 1, "root": root.as_posix(), "page": page["path"], "out": out.as_posix(), "shots": shots, "sheets": sheets}
+    write_json(out / "shots.json", report)
+    failed = [shot for shot in shots if shot.get("error")]
+    if args.json:
+        print(json.dumps(report, ensure_ascii=True, indent=2))
+    else:
+        print("%d of %d screenshots written to %s" % (len(taken), len(shots), out.as_posix()))
+        for name in sheets:
+            print("  contact sheet: %s" % (out / name).as_posix())
+        for shot in failed[:8]:
+            print("  failed %s: %s" % (shot["file"], shot["error"]), file=sys.stderr)
+        if sheets:
+            print("Read the contact sheet first, then open only the screenshots that look wrong. A sheet shows layout, not detail.")
+    if not taken:
+        print("The browser rendered nothing%s." % ("" if args.no_sandbox else "; in a container or as root, retry with --no-sandbox"), file=sys.stderr)
+        return 3
+    return 1 if failed else 0
+
+
+# --------------------------------------------------------------------------
 # check
 # --------------------------------------------------------------------------
 
@@ -781,7 +1072,24 @@ def run_check(root: Path, final: bool, strict: bool, platform: Optional[str], me
         if data is None:
             result.add("review", label(path), ["invalid JSON"])
             continue
-        result.add("review", label(path), validate_workflow.validate_review(data, path.parent))
+        errors = validate_workflow.validate_review(data, path.parent)
+        stale: List[str] = []
+        notes: List[str] = []
+        if not errors and isinstance(data, dict):
+            contract = load_json(path.parent / "ui-contract.json")
+            for asset in data.get("assets", []):
+                if asset.get("status") != "approved":
+                    continue
+                if asset.get("fingerprint") is None:
+                    notes.append("%s is approved without a fingerprint; `pfui.py approve` records one" % asset["path"])
+                    continue
+                stale.extend(
+                    "%s: %s" % (asset["path"], message)
+                    for message in validate_workflow.verify_fingerprint(path.parent, asset["path"], asset["fingerprint"], contract)
+                )
+            if stale:
+                notes.append("An approval covers the files as they were. Return a changed file to needs-review and present it again.")
+        result.add("review", label(path), errors + (stale if final else []), [] if final else stale, notes)
     for path in by_name.get("ui-contract.json", []):
         data = load_json(path)
         if data is None:
@@ -913,7 +1221,7 @@ STOP_NEXT = {
     "directions": "Show two or three directions on the key screen (ready state only) and wait for the choice; then remove the others and record it in pfui.json stops.direction.",
     "language": "Build the spec page and finish the key screen, then wait for approval of system.html in design-review.json.",
     "screens": "Build the remaining screens from the spec page, then wait for approval of the prototype.",
-    "approved": "All four stops passed. Product UI: commit design-only, then the implementation gate.",
+    "approved": "All four stops passed. Product UI: the implementation gate, then one slice.",
 }
 VARIANT_NAME = re.compile(r'data-variant-view\s*=\s*["\']([^"\']+)["\']')
 SCREEN_NAME = re.compile(r'data-screen-id\s*=\s*["\']([^"\'{}]+)["\']')
@@ -1170,6 +1478,93 @@ def cmd_check(args: argparse.Namespace) -> int:
     return 0 if report["passed"] else 1
 
 
+def cmd_approve(args: argparse.Namespace) -> int:
+    """Record the user's approval of one deliverable, tied to the content of the files it covers."""
+    import validate_workflow
+    from content_audit import validate_inventory
+
+    project = Path(args.path)
+    review_path = project / "design-review.json"
+    review = load_json(review_path)
+    if not isinstance(review, dict) or not isinstance(review.get("assets"), list):
+        print("ERROR: no readable design-review.json in %s" % project.as_posix(), file=sys.stderr)
+        return 2
+    records = [asset for asset in review["assets"] if isinstance(asset, dict)]
+    waiting = [str(asset.get("path")) for asset in records if asset.get("status") == "needs-review"]
+    asset_path = args.asset
+    if asset_path is None:
+        if len(waiting) != 1:
+            print("ERROR: pass --asset; %s" % ("files waiting for review: %s" % ", ".join(waiting) if waiting else "no file is waiting for review"), file=sys.stderr)
+            return 2
+        asset_path = waiting[0]
+    try:
+        asset_path = str(validate_workflow.safe_relative(asset_path, "--asset"))
+    except ValueError as exc:
+        print("ERROR: %s" % exc, file=sys.stderr)
+        return 2
+    matches = [asset for asset in records if asset.get("path") == asset_path]
+    if len(matches) != 1:
+        print("ERROR: design-review.json must list %s exactly once; found %d" % (asset_path, len(matches)), file=sys.stderr)
+        return 1
+    record = matches[0]
+    status = record.get("status")
+    contract_path = project / "ui-contract.json"
+    contract = load_json(contract_path)
+    evidence = (args.evidence or "").strip()
+
+    refusals: List[str] = []
+    if status == "approved":
+        evidence = evidence or str(record.get("approvalEvidence") or "").strip()
+        if record.get("fingerprint") is not None and validate_workflow.verify_fingerprint(project, asset_path, record["fingerprint"], contract):
+            refusals.append("%s changed after it was approved. Set it back to needs-review, present it again, and approve what the user then accepts." % asset_path)
+    elif status != "needs-review":
+        refusals.append("%s is %s. Present it and set needs-review first: approval is the user's answer to a review, not a step you take." % (asset_path, status))
+    if not evidence:
+        refusals.append("--evidence is required: the user's own words approving this exact deliverable. Praise or a change request is not approval.")
+
+    fingerprint: Dict[str, object] = {}
+    surface = validate_workflow.surface_for_asset(contract, asset_path)
+    updated_contract = None
+    if not refusals:
+        try:
+            fingerprint = validate_workflow.build_fingerprint(project, asset_path, contract)
+        except ValueError as exc:
+            refusals.append(str(exc))
+    if not refusals and surface is not None:
+        if status == "needs-review" or surface.get("status") not in {"approved", "implemented"}:
+            updated_contract = json.loads(json.dumps(contract))
+            validate_workflow.surface_for_asset(updated_contract, asset_path)["status"] = "approved"  # type: ignore[index]
+        candidate = updated_contract or contract
+        refusals.extend(validate_workflow.validate_contract(candidate, project, "approved", target_asset=asset_path))
+        content = candidate.get("content") if isinstance(candidate, dict) else None
+        inventory = load_json(project / str(content.get("inventory"))) if isinstance(content, dict) and isinstance(content.get("inventory"), str) else None
+        if inventory is not None:
+            inventory_errors, _ = validate_inventory(inventory, allow_static=False, fail_on_soft_flags=False)
+            refusals.extend("content inventory: %s" % message for message in inventory_errors)
+        sources_name = candidate.get("designSources") if isinstance(candidate, dict) else None
+        if isinstance(sources_name, str):
+            sources = load_json(project / sources_name)
+            refusals.extend("design sources: %s" % message for message in (validate_workflow.validate_sources(sources, project) if sources is not None else ["%s is missing or invalid" % sources_name]))
+    if refusals:
+        print("Not approved; nothing was written:", file=sys.stderr)
+        for message in refusals:
+            print("  - %s" % message, file=sys.stderr)
+        return 1
+
+    record.update({"status": "approved", "approvalEvidence": evidence, "fingerprint": fingerprint})
+    write_json(review_path, review)
+    if updated_contract is not None:
+        write_json(contract_path, updated_contract)
+    files = fingerprint["files"]
+    print("approved %s/%s (%d file%s fingerprinted)" % (project.as_posix(), asset_path, len(files), "" if len(files) == 1 else "s"))  # type: ignore[arg-type]
+    if surface is not None:
+        print("Next: commit the design on its own (`design: approve <name>`), then")
+        print("      `pfui.py gate implementation-gate --project-dir %s --asset-path %s` before any production edit." % (project.as_posix(), asset_path))
+    else:
+        print("Next: `pfui.py status %s`." % project.as_posix())
+    return 0
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     report = doctor_report(Path(args.path or "."))
     if args.json:
@@ -1227,6 +1622,23 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--verbose", action="store_true")
     serve.set_defaults(func=cmd_serve)
 
+    shots = sub.add_parser("shots", help="Screenshot every state at each size, theme and data set, with contact sheets; needs Chrome or Edge")
+    shots.add_argument("path", help="Design project folder, e.g. designs/orders")
+    shots.add_argument("--page", default="index.html", help="Page to capture, relative to the folder (default index.html)")
+    shots.add_argument("--out", help="Folder for the PNGs, shots.json and sheets (default <path>/screenshots)")
+    shots.add_argument("--sizes", default="390x844,1280x800", help="Viewports as WIDTHxHEIGHT (default 390x844,1280x800)")
+    shots.add_argument("--states", help="Comma-separated states (default: all)")
+    shots.add_argument("--variants", help="Comma-separated variants (default: all)")
+    shots.add_argument("--data", help="Comma-separated data sets (default: all the page declares)")
+    shots.add_argument("--themes", help="Comma-separated themes, light and/or dark (default: the page's own)")
+    shots.add_argument("--sheet-scale", type=float, default=0.3, help="Size of each screenshot on a contact sheet (default 0.3)")
+    shots.add_argument("--no-sheet", action="store_true", help="Skip the contact sheets")
+    shots.add_argument("--jobs", type=int, default=4, help="Screenshots taken at once (default 4)")
+    shots.add_argument("--browser", help="Path to a Chrome or Edge binary (default: the one doctor finds)")
+    shots.add_argument("--no-sandbox", action="store_true", help="Run the browser without its sandbox, for containers and root")
+    shots.add_argument("--json", action="store_true")
+    shots.set_defaults(func=cmd_shots)
+
     compare = sub.add_parser("compare", help="Pair prototype and production screenshots by file name and measure how much differs")
     compare.add_argument("prototype", help="Folder of prototype screenshots (PNG)")
     compare.add_argument("production", help="Folder of production screenshots with the same file names")
@@ -1245,6 +1657,12 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--json", action="store_true")
     check.set_defaults(func=cmd_check)
 
+    approve = sub.add_parser("approve", help="Record the user's approval of one deliverable and fingerprint the files it covers")
+    approve.add_argument("path", help="Design project folder, e.g. designs/orders")
+    approve.add_argument("--asset", help="Reviewed file, relative to the project (default: the one file waiting for review)")
+    approve.add_argument("--evidence", help="The user's own words approving this exact deliverable, or a reference to them. Never praise, and never your own judgement")
+    approve.set_defaults(func=cmd_approve)
+
     for name, module in PASSTHROUGH.items():
         sub.add_parser(name, help="Pass-through to %s.py" % module, add_help=False)
     return parser
@@ -1255,7 +1673,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
     if arguments and arguments[0] in PASSTHROUGH:
         module = __import__(PASSTHROUGH[arguments[0]])
-        return int(module.main(arguments[1:]))
+        # bootstrap.py has the one command, so `pfui.py scaffold ...` names it for the caller.
+        return int(module.main((["scaffold"] if arguments[0] == "scaffold" else []) + arguments[1:]))
     args = build_parser().parse_args(arguments)
     return int(args.func(args))
 

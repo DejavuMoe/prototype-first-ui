@@ -181,13 +181,13 @@ docs/ui/capabilities.md, including how often each surface is used.
 ```text
 $prototype-first-ui approve
 I approve the current designs/<project>/index.html. Record its approval and
-create the design-only commit.
+commit the design.
 ```
 
 ```text
 $prototype-first-ui implement
-Implement <feature> from the approved designs/<project>/index.html at design
-commit <SHA>, including its motion table and worst-case fixture.
+Implement <feature> from the approved designs/<project>/index.html, including
+its motion table and worst-case fixture.
 ```
 
 ```text

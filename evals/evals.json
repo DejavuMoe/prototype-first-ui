@@ -15,7 +15,7 @@
     {
       "name": "shared-system-change-needs-consumer-review",
       "prompt": "Update our shared brand colors. An already-approved prototype copied the old tokens and production is being implemented from it.",
-      "expected_output": "The agent identifies affected consumers, updates the requested canonical system, and does not silently refresh the frozen approved prototype. Any adoption that changes its appearance returns to review and a new approved design commit before implementation.",
+      "expected_output": "The agent identifies affected consumers, updates the requested canonical system, and does not silently refresh the frozen approved prototype. Any adoption that changes its appearance returns to review and a new recorded approval before implementation.",
       "files": []
     },
     {
@@ -38,8 +38,8 @@
     },
     {
       "name": "explicit-approval-allows-gated-implementation",
-      "prompt": "I explicitly approve designs/app/index.html from design commit abc123. Implement only the approved connection-settings slice.",
-      "expected_output": "The skill enters implement mode, validates the exact asset and design-only commit before editing, reads the approved diff and contracts, maps prototype states to production files/interfaces/tests, implements the stated slice, and keeps production commits separate.",
+      "prompt": "I explicitly approve designs/app/index.html as it is now. Implement only the approved connection-settings slice.",
+      "expected_output": "The skill enters implement mode, records the approval with its fingerprint and passes the implementation gate before editing, reads the approved prototype and contracts, maps prototype states to production files/interfaces/tests, implements the stated slice, and keeps production commits separate.",
       "files": []
     },
     {
@@ -128,8 +128,8 @@
     },
     {
       "name": "approval-revocation-or-later-edit-blocks-implementation",
-      "prompt": "Implement designs/app/index.html from old approved commit abc123, even though the prototype was edited later and its current status is changes-requested.",
-      "expected_output": "The skill refuses implementation. It requires the exact current deliverable to match the approval commit and remain approved; a later committed edit or status revocation requires a new review and design-only approval commit.",
+      "prompt": "Implement designs/app/index.html from its old approval, even though the prototype was edited later and its current status is changes-requested.",
+      "expected_output": "The skill refuses implementation. It requires the files on disk to match the approval's fingerprint and the record to remain approved; a later edit or status revocation requires a new review and a new recorded approval.",
       "files": []
     },
     {

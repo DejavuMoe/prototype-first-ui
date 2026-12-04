@@ -57,7 +57,7 @@ draft with the specific missing check; never hide a gap behind a generic
 
 Use [design review](design-review.md) for explicit user approval. The reviewed
 source and its dependencies are the version, not the filename alone. For
-product UI, record the approved design commit and pass the implementation gate.
+product UI, record the approval with `pfui.py approve` and pass the implementation gate.
 For other artifacts, record approval if it was given; it is not required to
 deliver a draft. Approval of a design does not authorize publication, uploads or
 unrelated code.

@@ -118,7 +118,7 @@ $prototype-first-ui explore
 | `system` | 令牌、主题、组件、预览页和使用说明 |
 | `audit`、`approve`、`implement`、`verify`、`sync` | 生产 UI 生命周期 |
 
-设计变更保留门禁：原型、审阅、显式批准、纯设计提交、实现门禁、实现一个切片、验证。
+设计变更保留门禁：原型、审阅、显式批准（同时记录受审文件的内容指纹）、实现门禁、实现一个切片、验证。
 缺陷修复（对比度、溢出、缺失的焦点环、与已批准原型的偏差）可以直接修改，
 改动最小并单独提交。独立原型按同样方式验证，但不虚构路由或审批提交。
 
@@ -127,12 +127,14 @@ $prototype-first-ui explore
 | 命令 | 用途 |
 |---|---|
 | `pfui.py doctor` | Git、浏览器、自动化、技术栈（框架、组件库与动效库）、令牌来源 |
-| `pfui.py status` | 交付物、审阅状态和下一步 |
+| `pfui.py status` | 交付物、审阅状态、下一步该谁行动以及下一条命令 |
 | `pfui.py init system\|app\|site` | 起步系统或原型骨架；文案以 `{{slot}}` 留作待决内容 |
 | `pfui.py serve` | 本地预览和审阅台：状态、变体、数据集、主题、平台、宽度、慢放与减弱动效、总览视图 |
 | `pfui.py check [--final]` | 审阅记录、UI 契约、来源、文案清单、令牌对比度、lint |
 | `pfui.py tokens check\|build\|ramp\|contrast` | DTCG 令牌转 CSS、iOS 资源目录与 Swift、Android 资源、Flutter |
 | `pfui.py lint` | 可访问名称、焦点、对比度、触控尺寸、字体与色彩纪律、动效工艺（ease-in、scale(0)、过长时长、布局属性过渡、未限定的 hover）、占位符、资源 |
+| `pfui.py shots` | 用本机 Chrome 或 Edge 截下每个状态、宽度、主题和数据集，并拼成全览图 |
+| `pfui.py approve` | 登记用户的批准，并为它覆盖的文件记录内容指纹 |
 | `pfui.py content`、`pfui.py gate` | 渲染文案清单和生产 UI 门禁 |
 
 完整说明见[工具参考](references/tooling.md)。
@@ -140,7 +142,7 @@ $prototype-first-ui explore
 ## 依赖
 
 - 支持文件读写的 AI Agent；执行检查需要命令行。
-- 可选：Python 3.9+（只用标准库）运行工具；Git 用于生产 UI 提交门禁；
+- 可选：Python 3.9+（只用标准库）运行工具；Git 用于生产 UI 的设计范围检查；
   浏览器、模拟器用于渲染审阅；真机用于判断手势与触感。`pfui.py doctor` 会列出现有能力。
 
 ## 安装
@@ -173,7 +175,7 @@ $prototype-first-ui optimize
 用真实可能出现的最坏数据对成员列表做压力测试，给我看 320px 下哪些地方坏了。
 ```
 
-审阅通过后，用 `$prototype-first-ui implement` 并给出已批准的文件和设计提交。
+审阅通过后，用 `$prototype-first-ui implement` 并给出已批准的文件。
 更多示例：[中文](references/prompts.zh-CN.md) · [English](references/prompts.en.md)。
 
 [技能指令](SKILL.md) · [原型](references/ui-design.md) · [动效](references/motion.md) ·

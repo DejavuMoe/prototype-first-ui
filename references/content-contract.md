@@ -175,7 +175,7 @@ approval, and again against production before completion:
 1. Capture the rendered DOM text and text-bearing attributes with the available
    browser tool. Also inspect the accessibility tree when supported.
 2. Use `scripts/collect_dom_content.js` where the harness can evaluate JavaScript,
-   then seed `content-inventory.json` with `scripts/content_audit.py`.
+   then seed `content-inventory.json` with `pfui.py content seed`.
 3. Use synthetic or sanitized test data when capturing. Raw captures from a real
    account can contain private text nodes, paths, object names, URLs, attributes,
    or serialized state even though common credential fields are skipped. Keep raw
@@ -192,7 +192,7 @@ approval, and again against production before completion:
    unapproved claim, or fill visual space.
 8. Re-capture after removal. A string marked `remove` must not remain in the final
    capture.
-9. Run `scripts/content_audit.py check` for the affected surfaces. Unknown origins
+9. Run `pfui.py content check` for the affected surfaces. Unknown origins
    are not valid for final sign-off.
 10. Never render this review, its categories, the prompt, or the design reasoning in
    the product itself.
@@ -205,7 +205,7 @@ JSON outside the repository until it has been reviewed for private content.
 Use the agent's available DOM evaluation tool; do not assume a browser API name.
 
 ```sh
-python <skill-dir>/scripts/content_audit.py seed --capture dom-content.json \
+python <skill>/scripts/pfui.py content seed --capture dom-content.json \
   --profile operational-strict --brief-file task-brief.txt \
   --output designs/my-app/content-inventory.json
 ```
@@ -214,18 +214,18 @@ Review the inventory and fill each string's purpose, origin, decision, and
 evidence before checking it:
 
 ```sh
-python <skill-dir>/scripts/content_audit.py check \
+python <skill>/scripts/pfui.py content check \
   --inventory designs/my-app/content-inventory.json
 ```
 
 For provisional browserless review only (never final sign-off):
 
 ```sh
-python <skill-dir>/scripts/content_audit.py static-scan \
+python <skill>/scripts/pfui.py content static-scan \
   --root designs/my-app --output static-content.json --include-code-strings
-python <skill-dir>/scripts/content_audit.py seed --capture static-content.json \
+python <skill>/scripts/pfui.py content seed --capture static-content.json \
   --profile operational-strict --output designs/my-app/content-inventory.json
-python <skill-dir>/scripts/content_audit.py check \
+python <skill>/scripts/pfui.py content check \
   --inventory designs/my-app/content-inventory.json --allow-static
 ```
 

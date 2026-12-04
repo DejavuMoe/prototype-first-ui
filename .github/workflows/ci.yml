@@ -33,6 +33,8 @@ jobs:
             python: '3.14'
           - os: windows-latest
             python: '3.14'
+          - os: macos-latest
+            python: '3.14'
     defaults:
       run:
         shell: bash

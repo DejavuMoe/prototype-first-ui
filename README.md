@@ -147,8 +147,9 @@ tokens and the same data, and tell me what each one costs.
 | `system` | Tokens, themes, components, gallery and consumption recipe |
 | `audit`, `approve`, `implement`, `verify`, `sync` | The product UI lifecycle |
 
-A design change keeps the gate: prototype, review, explicit approval,
-design-only commit, implementation gate, one implemented slice, verification.
+A design change keeps the gate: prototype, review, explicit approval recorded
+with a fingerprint of the reviewed files, implementation gate, one implemented
+slice, verification.
 A defect repair (contrast, overflow, a missing focus ring, drift from the
 approved prototype) may be made directly, minimally and in its own commit. A
 standalone prototype is verified the same way without fake routes or approval
@@ -159,12 +160,14 @@ commits.
 | Command | Purpose |
 |---|---|
 | `pfui.py doctor` | Git, browsers, automation, detected stack (frameworks, component and motion libraries), token sources |
-| `pfui.py status` | Deliverables, review states and next steps |
+| `pfui.py status` | Deliverables, review states, who acts next and the next command |
 | `pfui.py init system\|app\|site` | Starter system or prototype shell; copy left as `{{slot}}` decisions |
 | `pfui.py serve` | Localhost preview plus a review harness: states, variants, data sets, themes, platforms, widths, slow and reduced motion, Sheet view |
 | `pfui.py check [--final]` | Review records, UI contracts, sources, content inventory, token contrast, lint |
 | `pfui.py tokens check\|build\|ramp\|contrast` | DTCG tokens to CSS, iOS asset catalog and Swift, Android resources, Flutter |
 | `pfui.py lint` | Names, focus, contrast, targets, type and color discipline, motion craft (ease-in, scale(0), long durations, layout transitions, ungated hover), placeholders, assets |
+| `pfui.py shots` | Screenshots of every state, size, theme and data set with a local Chrome or Edge, plus contact sheets |
+| `pfui.py approve` | Records the user's approval and fingerprints the files it covers |
 | `pfui.py content`, `pfui.py gate` | Rendered-copy inventory and product UI gates |
 
 Full reference: [tooling](references/tooling.md).
@@ -211,8 +214,7 @@ Stress-test the member list with realistic worst-case data and show me what
 breaks at 320px.
 ```
 
-After review: `$prototype-first-ui implement` with the approved file and its
-design commit. More: [English](references/prompts.en.md) ·
+After review: `$prototype-first-ui implement` with the approved file. More: [English](references/prompts.en.md) ·
 [中文](references/prompts.zh-CN.md).
 
 [Skill instructions](SKILL.md) · [Prototyping](references/ui-design.md) ·

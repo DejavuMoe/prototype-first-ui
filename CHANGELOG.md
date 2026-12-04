@@ -1,5 +1,20 @@
 # Changelog
 
+## 4.1.0 — 2026-12-04
+
+Scope: an agent that starts cold can resume the work, and an approval follows the content it covers instead of a commit.
+
+- Approval is tied to content. `pfui.py approve <project> [--asset F] --evidence "..."` records the user's approval in `design-review.json` with a fingerprint: the SHA-256 of the reviewed file and of every prototype file its surface declares, plus a hash of the prototype mapping. It accepts a file only from `needs-review`, requires the user's words, moves the matching `ui-contract.json` surface to `approved`, and writes nothing when the contract, content inventory or source register is not ready.
+- `pfui.py gate implementation-gate` no longer needs a design-only commit. It compares the files on disk with the fingerprint, so it gives the same answer after a squash merge, a rebase or a commit that also carries code, and it runs without Git. `--design-commit <sha>` remains as an optional stricter check, and is still required for an approval recorded before fingerprints existed.
+- An edit after approval is caught everywhere: the gate closes, `pfui.py check` warns (an error with `--final`), and `pfui.py status` shows each approval as `current`, `changed` or `missing`.
+- `pfui.py status` is a resume point: per file, who acts next (`waitingOn`: `user` or `agent`) and the next command with its arguments filled in.
+- `pfui.py shots <project>` screenshots every state at each size, theme and data set with a local Chrome or Edge, names each file by what it shows (`ready_390_worst.png`) so `pfui.py compare` can pair it with production, writes `shots.json`, and packs the screenshots into contact sheets small enough to read in one look. Exit 3 means this machine cannot capture.
+- `pfui.py scaffold` replaces calling `bootstrap.py` directly.
+- Documents show every command one way, through `pfui.py`, with the skill folder written `<skill>`. `validate_skill.py` now fails on a command that does not exist, a script path that does not exist, `<skill-dir>`, or a direct call to a script that `pfui.py` wraps.
+- CI also runs on macOS.
+
+Upgrading: an existing `approved` record keeps working with `--design-commit`. To move it to a fingerprint, run `pfui.py approve <project> --asset <file>` when the files are demonstrably what the user approved; it keeps the recorded evidence.
+
 ## 4.0.0 — 2026-12-03
 
 Scope: the skill now covers one thing end to end, the design and prototype of a product interface and its optimization, reasoned from first principles rather than a house style.

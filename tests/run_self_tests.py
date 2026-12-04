@@ -556,6 +556,118 @@ def test_workflow_gate() -> str:
     return "Structure, content, project-owned approval, evidence/duplicate/schema rejection, text/binary dependency drift, missing/unsafe dependencies, current mappings, source-role and dirty-design gates passed."
 
 
+def test_approval_fingerprint() -> str:
+    pfui = str(SCRIPTS / "pfui.py")
+    with tempfile.TemporaryDirectory(prefix="pui-approval-") as raw:
+        repo, design_commit = make_workflow_repo(Path(raw))
+        project = repo / "designs" / "app"
+        review_path = project / "design-review.json"
+        contract_path = project / "ui-contract.json"
+        gate = [PYTHON, pfui, "gate", "implementation-gate", "--repo", str(repo), "--project-dir", "designs/app", "--asset-path", "index.html"]
+        approve = [PYTHON, pfui, "approve", "designs/app"]
+
+        def review() -> Dict[str, object]:
+            return json.loads(review_path.read_text(encoding="utf-8"))["assets"][0]
+
+        def set_status(status: str) -> None:
+            write_json(review_path, {"schemaVersion": 1, "assets": [{"path": "index.html", "status": status, "approvalEvidence": None}]})
+
+        def report(*extra: str) -> Dict[str, object]:
+            result = subprocess.run([PYTHON, pfui, "check", "designs/app", "--json", *extra], cwd=str(repo), env=BASE_ENV, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False, timeout=45)
+            return json.loads(result.stdout)
+
+        def review_section(data: Dict[str, object]) -> Dict[str, object]:
+            return next(section for section in data["sections"] if section["kind"] == "review")  # type: ignore[union-attr]
+
+        # An approval from before fingerprints passes only against its commit.
+        assert_true("without a fingerprint" in run_fail(gate).stderr, "An approval with no fingerprint and no commit must not open the gate")
+        run(gate + ["--design-commit", design_commit])
+        assert_true(any("without a fingerprint" in note for note in review_section(report())["notes"]), "check should point at the missing fingerprint")  # type: ignore[union-attr]
+        upgraded = run(approve + ["--asset", "index.html"], cwd=repo)
+        assert_true("3 files fingerprinted" in upgraded.stdout and review()["approvalEvidence"] == "Test user approved this exact preview.", "Re-approving an unchanged approval keeps its evidence and adds the fingerprint")
+        run(gate)
+
+        # Approval is the user's answer to a review: only from needs-review, only with their words.
+        for status in ("draft", "changes-requested"):
+            set_status(status)
+            refused = run_fail(approve + ["--asset", "index.html", "--evidence", "Looks fine to me."], cwd=repo)
+            assert_true("needs-review first" in refused.stderr and review()["status"] == status, "approve must refuse a file that was never presented: " + status)
+        set_status("needs-review")
+        contract = json.loads(contract_path.read_text(encoding="utf-8"))
+        contract["surfaces"][0]["status"] = "needs-review"
+        write_json(contract_path, contract)
+        refused = run_fail(approve, cwd=repo)
+        assert_true("--evidence is required" in refused.stderr and review()["status"] == "needs-review", "approve must not record an approval without the user's words")
+        approved = run(approve + ["--evidence", "User, 2 Dec: approved the object browser as shown."], cwd=repo)
+        record = review()
+        assert_true("3 files fingerprinted" in approved.stdout and record["status"] == "approved", "approve did not record the approval")
+        assert_true(sorted(record["fingerprint"]["files"]) == ["image.bin", "index.html", "styles.css"], "Fingerprint must cover every declared prototype file")  # type: ignore[index]
+        assert_true(json.loads(contract_path.read_text(encoding="utf-8"))["surfaces"][0]["status"] == "approved", "approve must move the mapped surface to approved")
+
+        # The gate follows content, so it survives uncommitted records, mixed commits and rewritten history.
+        run(gate)
+        write(repo / "src" / "feature.ts", "export const feature = true;\n")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-m", "feat: squashed design and code")
+        run(gate)
+        git(repo, "commit", "--amend", "-m", "feat: rewritten history")
+        run(gate)
+        (project / "styles.css").write_bytes(b"button { color: black; }\r\n")
+        run(gate)
+        status = json.loads(run([PYTHON, pfui, "status", "designs", "--json"], cwd=repo).stdout)["projects"][0]
+        asset = status["assets"][0]
+        assert_true(asset["approval"] == "current" and asset["waitingOn"] == "agent" and "implementation-gate --project-dir designs/app" in asset["next"], "status must name the next command: %s" % asset)
+        assert_true(not review_section(report("--final"))["errors"], "An unchanged approval must pass the final check")
+
+        # Any edit to a reviewed file ends the approval.
+        original = (project / "index.html").read_bytes()
+        write(project / "index.html", '<button data-component-id="upload">Upload objects</button>\n')
+        assert_true("Approved asset changed after approval" in run_fail(gate).stderr, "An edited prototype must close the gate")
+        assert_true(any("changed after approval" in message for message in review_section(report())["warnings"]), "check must warn about an edited approved file")  # type: ignore[union-attr]
+        assert_true(any("changed after approval" in message for message in review_section(report("--final"))["errors"]), "check --final must fail on an edited approved file")  # type: ignore[union-attr]
+        status = json.loads(run([PYTHON, pfui, "status", "designs", "--json"], cwd=repo).stdout)["projects"][0]
+        assert_true(status["assets"][0]["approval"] == "changed", "status must report the stale approval")
+        assert_true("changed after it was approved" in run_fail(approve + ["--asset", "index.html", "--evidence", "again"], cwd=repo).stderr, "approve must not silently re-approve an edited file")
+        (project / "index.html").write_bytes(original)
+        run(gate)
+
+        for filename, content in (("styles.css", b"button { color: red; }\n"), ("image.bin", b"\x00\xfe\x02")):
+            kept = (project / filename).read_bytes()
+            (project / filename).write_bytes(content)
+            assert_true("dependency changed after approval: " + filename in run_fail(gate).stderr, "Dependency drift must close the gate: " + filename)
+            (project / filename).write_bytes(kept)
+        kept = (project / "styles.css").read_bytes()
+        (project / "styles.css").unlink()
+        assert_true("dependency missing" in run_fail(gate).stderr, "A deleted dependency must close the gate")
+        (project / "styles.css").write_bytes(kept)
+
+        contract = json.loads(contract_path.read_text(encoding="utf-8"))
+        contract["surfaces"][0]["prototype"]["files"].remove("styles.css")
+        write_json(contract_path, contract)
+        assert_true("Prototype mapping changed after approval (removed styles.css)" in run_fail(gate).stderr, "Dropping a dependency must not bypass approval")
+        contract["surfaces"][0]["prototype"]["files"].append("styles.css")
+        contract["surfaces"][0]["prototype"]["states"].append("loading")
+        write_json(contract_path, contract)
+        assert_true("Prototype mapping changed after approval" in run_fail(gate).stderr, "A changed prototype mapping needs review")
+        contract["surfaces"][0]["prototype"]["states"].remove("loading")
+        contract["surfaces"][0]["production"]["files"] = ["src/app.ts"]
+        contract["surfaces"][0]["status"] = "implemented"
+        write_json(contract_path, contract)
+        run(gate)
+
+        # Teams that keep the design-only commit can still require it on top.
+        git(repo, "add", "-A")
+        git(repo, "commit", "-m", "design: approve object browser")
+        run(gate + ["--design-commit", git(repo, "rev-parse", "HEAD").stdout.strip()])
+        mixed = run_fail(gate + ["--design-commit", git(repo, "rev-parse", "HEAD~1").stdout.strip()])
+        assert_true("outside the target design project" in mixed.stderr, "--design-commit must still reject a mixed commit")
+
+        file_id = git(repo, "rev-parse", "HEAD:designs/app/styles.css").stdout.strip()
+        git(repo, "update-index", "--cacheinfo", "120000," + file_id + ",designs/app/styles.css")
+        assert_true("regular file" in run_fail(gate).stderr, "A tracked symlink must not pass as frozen content")
+    return "Fingerprint approval: needs-review and evidence required, atomic refusal, surface status, gate across mixed commits, amended history and CRLF, asset/dependency/mapping drift, check and status reporting, optional commit check and symlink rejection passed."
+
+
 def test_package_validation() -> str:
     with tempfile.TemporaryDirectory(prefix="pui-package-") as raw:
         root = Path(raw)
@@ -600,7 +712,26 @@ def test_package_validation() -> str:
             archive.writestr("prototype-first-ui/.git/config", "forbidden")
         rejected = run_fail([PYTHON, str(scripts / "validate_skill.py"), "--zip", str(first)])
         assert_true("Development metadata" in rejected.stderr, "ZIP Git metadata was not rejected")
-    return "Structure, syntax, deterministic ZIP/checksum, source Git exclusion, ZIP Git rejection, release version/license/changelog and output-path gates passed."
+
+        # Documents show each command one way, and only commands that exist.
+        shutil.copyfile(SKILL / "CHANGELOG.md", source / "CHANGELOG.md")
+        validate = [PYTHON, str(scripts / "validate_skill.py"), "--skill-dir", str(source), "--no-node"]
+        run(validate)
+        note = source / "references" / "delivery.md"
+        original = note.read_text(encoding="utf-8")
+        for addition, expected in (
+            ("Run `python <skill-dir>/scripts/pfui.py check`.", "write the skill folder as <skill>"),
+            ("Run `pfui.py polish designs/app`.", "`pfui.py polish` is not a pfui.py command"),
+            ("Run `pfui.py gate approve-all`.", "`pfui.py gate approve-all` is not a command of validate_workflow.py"),
+            ("```sh\npython <skill>/scripts/validate_workflow.py approval --project-dir designs/app\n```", "run validate_workflow.py as `pfui.py gate ...`"),
+            ("Run `scripts/retired_tool.py`.", "names scripts/retired_tool.py, which does not exist"),
+        ):
+            write(note, original + "\n" + addition + "\n")
+            rejected = run_fail(validate)
+            assert_true(expected in rejected.stderr, "Document command drift was not rejected (%s): %s" % (expected, rejected.stderr))
+        write(note, original + "\nRun `pfui.py gate approval\\|contract ...`, `pfui.py scaffold --repo .` or `pfui.py tokens ...`.\n")
+        run(validate)
+    return "Structure, syntax, deterministic ZIP/checksum, source Git exclusion, ZIP Git rejection, release version/license/changelog, output-path gates and document command consistency passed."
 
 
 def test_javascript_syntax() -> str:
@@ -1107,6 +1238,33 @@ def test_pfui_cli() -> str:
         page = (shots / "compare.html").read_text(encoding="utf-8")
         assert_true('src="prototype/ready.png"' in page and 'src="production/ready.png"' in page and "20.0% of pixels differ" in page, "Side-by-side page is missing pairs or measurements")
 
+        # shots: usage errors and a missing browser are told apart from a failed render.
+        def shots(*extra: str) -> subprocess.CompletedProcess[str]:
+            return subprocess.run(
+                [PYTHON, str(PFUI), "shots", str(project), "--out", str(root / "captured"), *extra],
+                cwd=str(root), env=BASE_ENV, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False, timeout=150,
+            )
+
+        assert_true(shots("--sizes", "wide").returncode == 2, "A malformed size is a usage error")
+        unknown = shots("--states", "ready,nowhere")
+        assert_true(unknown.returncode == 2 and "unknown state 'nowhere'" in unknown.stderr, "An unknown state must be named: %s" % unknown.stderr)
+        missing = shots("--browser", str(root / "no-such-browser"))
+        assert_true(missing.returncode == 3 and "Cannot capture" in missing.stderr, "A missing browser must exit 3 with a plain reason")
+        selection = ("--states", "ready,empty", "--sizes", "390x844", "--data", "worst", "--json")
+        captured = shots(*selection)
+        if captured.returncode == 3:
+            captured = shots(*selection, "--no-sandbox")
+        if captured.returncode == 3:
+            shots_note = "browser capture not exercised (no usable Chrome or Edge here)"
+        else:
+            assert_true(captured.returncode == 0, "shots failed: %s" % captured.stderr)
+            taken = json.loads(captured.stdout)
+            names = [shot["file"] for shot in taken["shots"]]
+            assert_true(names == ["ready_390_worst.png", "empty_390_worst.png"], "Screenshot names must identify state, width and data: %s" % names)
+            assert_true(all(shot["rendered"] == [390, 844] and shot["url"].startswith("index.html?state=") for shot in taken["shots"]), "Screenshots must match the requested viewport: %s" % taken["shots"])
+            assert_true(taken["sheets"] == ["sheet-1.png"] and (root / "captured" / "sheet-1.png").stat().st_size > 0 and (root / "captured" / "shots.json").is_file(), "Contact sheet or shots.json missing")
+            shots_note = "browser capture with a contact sheet"
+
         # A project-local, uncommitted install of the skill is not a design-scope violation.
         repo = root / "scope-repo"
         init_repo(repo)
@@ -1153,13 +1311,14 @@ def test_pfui_cli() -> str:
                 process.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 process.kill()
-    return "doctor/status JSON, init contract and non-overwrite rules, the four stops in order, screenshot pairs, gate passthrough, stale token detection, token path defaults, review/contract consistency, project-local install scope, lint passthrough and localhost serve (manifest, harness, traversal) passed."
+    return "doctor/status JSON, init contract and non-overwrite rules, the four stops in order, screenshot pairs, shots usage and missing-browser exits, %s, gate passthrough, stale token detection, token path defaults, review/contract consistency, project-local install scope, lint passthrough and localhost serve (manifest, harness, traversal) passed." % shots_note
 
 
 TESTS: List[tuple[str, Callable[[], str]]] = [
     ("content-audit", test_content_audit),
     ("project-scaffold", test_scaffold),
     ("workflow-gates", test_workflow_gate),
+    ("approval-fingerprint", test_approval_fingerprint),
     ("package-validation", test_package_validation),
     ("javascript-syntax", test_javascript_syntax),
     ("design-tokens", test_design_tokens),
