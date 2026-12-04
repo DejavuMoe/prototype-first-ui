@@ -1090,16 +1090,20 @@ def read_server_port(process: subprocess.Popen) -> int:
             lines.put(line)
 
     threading.Thread(target=pump, daemon=True).start()
-    deadline = dt.datetime.now() + dt.timedelta(seconds=20)
+    seen: List[str] = []
+    deadline = dt.datetime.now() + dt.timedelta(seconds=60)
     while dt.datetime.now() < deadline:
         try:
             line = lines.get(timeout=1)
         except queue.Empty:
+            if process.poll() is not None and lines.empty():
+                break
             continue
+        seen.append(line)
         match = re.search(r"Preview: http://127\.0\.0\.1:(\d+)/", line)
         if match:
             return int(match.group(1))
-    raise AssertionError("serve did not print its preview URL")
+    raise AssertionError("serve did not print its preview URL (exit code %s, output: %r)" % (process.poll(), "".join(seen)[-2000:]))
 
 
 def http_status(url: str) -> Tuple[int, bytes]:
